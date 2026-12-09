@@ -15,7 +15,7 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: DSP parity, constants, engine protocol (Linux)
         run: make test
 
@@ -24,7 +24,7 @@ jobs:
     # sources build to, so nobody has to trust a binary in the repo.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Rebuild and compare
         run: scripts/build.sh --check
       - name: Manifest is valid JSON
