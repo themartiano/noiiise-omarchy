@@ -57,4 +57,44 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1
 ! kill -0 "$pid" 2>/dev/null || fail "SIGTERM took too long"
 grep -q '"open":false' "$work/term" || fail "SIGTERM did not close the stream"
 
+# Malformed values are refused, not half read.
+{ echo "volume 0.8oops"; echo "mono garbage"; echo quit; } | PATH="$work/empty" "$engine" > "$work/malformed"
+[ "$(grep -c '"message":"unknown command"' "$work/malformed")" = 2 ] || fail "malformed commands accepted"
+
+# A pause leaves no zombie behind while the engine idles.
+mkfifo "$work/idle"
+PATH="$work/bin:$PATH" NOIIISE_TEST_DIR="$work" "$engine" < "$work/idle" > "$work/idle-events" &
+pid=$!
+exec 3> "$work/idle"
+echo play >&3; sleep 0.4; echo pause >&3; sleep 0.6
+zombies=$(ps -o stat= --ppid "$pid" 2>/dev/null | grep -c Z || true)
+[ "$zombies" = 0 ] || fail "paused engine keeps $zombies zombie(s)"
+exec 3>&-
+wait "$pid"
+
+# A pw-cat that stops reading neither keeps the engine from leaving nor outlives it.
+mkdir "$work/stall"
+cat > "$work/stall/pw-cat" <<'FAKE'
+#!/bin/sh
+echo $$ > "$NOIIISE_TEST_DIR/stalled.pid"
+exec sleep 30
+FAKE
+chmod +x "$work/stall/pw-cat"
+{ echo play; sleep 0.4; echo quit; sleep 5; } | PATH="$work/stall:$PATH" NOIIISE_TEST_DIR="$work" "$engine" > /dev/null &
+pid=$!
+sleep 0.5
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+! kill -0 "$pid" 2>/dev/null || fail "quit with a stalled pw-cat took too long"
+! kill -0 "$(cat "$work/stalled.pid")" 2>/dev/null || fail "stalled pw-cat outlived quit"
+
+# Killed outright, the engine still takes pw-cat with it.
+rm -f "$work/stalled.pid"
+{ echo play; sleep 5; } | PATH="$work/stall:$PATH" NOIIISE_TEST_DIR="$work" "$engine" > /dev/null &
+pid=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$work/stalled.pid" ] && break; sleep 0.1; done
+child=$(cat "$work/stalled.pid")
+kill -KILL "$pid"
+for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$child" 2>/dev/null || break; sleep 0.1; done
+! kill -0 "$child" 2>/dev/null || fail "pw-cat outlived a killed engine"
+
 echo "engine: ok"

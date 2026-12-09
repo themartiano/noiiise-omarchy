@@ -173,6 +173,7 @@ h1 {
   visibility: hidden;
   transition: opacity 120ms ease-out, transform 120ms ease-out, visibility 0s linear 120ms;
 }
+.card:focus-visible { outline: var(--border) solid color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: 3px; }
 .card.open {
   opacity: 1;
   transform: none;

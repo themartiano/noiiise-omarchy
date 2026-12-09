@@ -106,7 +106,7 @@ Item {
         else if (event.key === Qt.Key_Down || event.text === "j") noise.adjustVolume(-step)
         else if (event.key === Qt.Key_Right || event.text === "l") noise.adjustBrightness(step)
         else if (event.key === Qt.Key_Left || event.text === "h") noise.adjustBrightness(-step)
-        else if (event.text === "m" || event.text === "M") noise.setMono(!noise.mono)
+        else if (event.text === "m" || event.text === "M") noise.setMono(!noise.mono, true)
         else handled = false
         if (handled) {
           root.showStatus()

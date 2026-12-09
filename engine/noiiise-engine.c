@@ -32,7 +32,6 @@
 #include <math.h>
 #include <poll.h>
 #include <signal.h>
-#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,8 +50,7 @@
 #define PIPE_BYTES 8192         /* ~21 ms of stereo float */
 #define TAIL_BLOCKS 10          /* silence written after a fade ends */
 #define RESTART_LIMIT 5
-
-extern char **environ;
+#define STOP_SECONDS 0.5        /* longest fade out before leaving */
 
 static nz_dsp dsp;
 static FILE *events;
@@ -113,6 +111,8 @@ static void reap(void) {
     }
 }
 
+/* pw-cat leaves on end of input. Whatever it does after that is reaped on
+ * SIGCHLD, which wakes the main loop. */
 static void close_stream(bool announce) {
     if (stream.fd >= 0) close(stream.fd);
     stream.fd = -1;
@@ -123,6 +123,18 @@ static void close_stream(bool announce) {
     if (announce) emit("{\"event\":\"stream\",\"open\":false}");
 }
 
+/* Ends pw-cat for good on exit: asked, then told, never waited on forever. */
+static void stop_child(void) {
+    if (stream.pid <= 0) return;
+    kill(stream.pid, SIGTERM);
+    for (int i = 0; i < 40; i++) {
+        if (waitpid(stream.pid, NULL, WNOHANG) != 0) return;
+        nanosleep(&(struct timespec){0, 5000000}, NULL);
+    }
+    kill(stream.pid, SIGKILL);
+    waitpid(stream.pid, NULL, 0);
+}
+
 static bool open_stream(void) {
     int fds[2];
     if (pipe2(fds, O_CLOEXEC) != 0) {
@@ -130,12 +142,6 @@ static bool open_stream(void) {
         return false;
     }
     fcntl(fds[1], F_SETPIPE_SZ, PIPE_BYTES);
-
-    posix_spawn_file_actions_t actions;
-    posix_spawn_file_actions_init(&actions);
-    posix_spawn_file_actions_adddup2(&actions, fds[0], STDIN_FILENO);
-    /* pw-cat must not write into our event stream. */
-    posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
 
     char target_arg[256];
     char *argv[24];
@@ -159,10 +165,44 @@ static bool open_stream(void) {
     argv[n++] = "-";
     argv[n] = NULL;
 
-    pid_t pid;
-    int err = posix_spawnp(&pid, "pw-cat", &actions, NULL, argv, environ);
-    posix_spawn_file_actions_destroy(&actions);
+    /* A second pipe carries exec's errno back; it closes unread on success. */
+    int report[2];
+    if (pipe2(report, O_CLOEXEC) != 0) {
+        close(fds[0]);
+        close(fds[1]);
+        emit_error("could not create the audio pipe");
+        return false;
+    }
+    pid_t parent = getpid();
+    pid_t pid = fork();
+    if (pid == 0) {
+        /* pw-cat goes with us, even if we are killed outright. */
+        prctl(PR_SET_PDEATHSIG, SIGKILL);
+        if (getppid() != parent) _exit(127);
+        sigset_t none;
+        sigemptyset(&none);
+        sigprocmask(SIG_SETMASK, &none, NULL);
+        signal(SIGPIPE, SIG_DFL);
+        dup2(fds[0], STDIN_FILENO);
+        /* pw-cat must not write into our event stream. */
+        int null = open("/dev/null", O_WRONLY);
+        if (null >= 0) dup2(null, STDOUT_FILENO);
+        execvp("pw-cat", argv);
+        int err = errno;
+        ssize_t ignored = write(report[1], &err, sizeof err);
+        (void)ignored;
+        _exit(127);
+    }
     close(fds[0]);
+    close(report[1]);
+    int err = pid < 0 ? errno : 0;
+    if (pid > 0) {
+        ssize_t got;
+        do got = read(report[0], &err, sizeof err); while (got < 0 && errno == EINTR);
+        if (got != (ssize_t)sizeof err) err = 0;
+        if (err != 0) waitpid(pid, NULL, 0);
+    }
+    close(report[0]);
     if (err != 0) {
         close(fds[1]);
         emit_error(err == ENOENT ? "pw-cat was not found; install pipewire" : "could not start pw-cat");
@@ -216,10 +256,14 @@ static bool pump(void) {
     return true;
 }
 
+/* A whole number, nothing after it but spaces: "0.8oops" is not 0.8. */
 static bool parse_unit(const char *text, double *out) {
     char *end;
+    errno = 0;
     double value = strtod(text, &end);
-    if (end == text || !isfinite(value)) return false;
+    if (end == text || errno == ERANGE || !isfinite(value)) return false;
+    while (*end == ' ' || *end == '\t' || *end == '\r') end++;
+    if (*end != 0) return false;
     *out = value;
     return true;
 }
@@ -241,8 +285,9 @@ static bool handle_command(char *line) {
         state.brightness = nz_brightness_clamp(value);
     } else if (strcmp(line, "volume") == 0 && argument && parse_unit(argument, &value)) {
         state.volume = nz_volume_clamp(value);
-    } else if (strcmp(line, "mono") == 0 && argument) {
-        state.mono = atoi(argument) != 0;
+    } else if (strcmp(line, "mono") == 0 && argument && parse_unit(argument, &value)
+               && (value == 0 || value == 1)) {
+        state.mono = value == 1;
         nz_dsp_set_mono(&dsp, state.mono);
     } else if (strcmp(line, "quit") == 0) {
         return false;
@@ -257,6 +302,9 @@ static void on_terminate(int signal_number) {
     (void)signal_number;
     terminate_requested = 1;
 }
+
+/* Only wakes ppoll, so a finished pw-cat is reaped at once. */
+static void on_child(int signal_number) { (void)signal_number; }
 
 static int run_stdout(void) {
     /* Offline render: PCM on stdout, for tests and the website's reference. */
@@ -280,7 +328,8 @@ int main(int argc, char **argv) {
         if (strcmp(argv[i], "--target") == 0 && i + 1 < argc) state.target = argv[++i];
         else if (strcmp(argv[i], "--stdout") == 0) state.to_stdout = true;
         else if (strcmp(argv[i], "--play") == 0) state.playing = true;
-        else if (strcmp(argv[i], "--seconds") == 0 && i + 1 < argc && parse_unit(argv[i + 1], &value)) { state.seconds = value; i++; }
+        else if (strcmp(argv[i], "--seconds") == 0 && i + 1 < argc && parse_unit(argv[i + 1], &value)
+                 && value >= 0 && value <= 86400.0 * 365) { state.seconds = value; i++; }
         else if (strcmp(argv[i], "--brightness") == 0 && i + 1 < argc && parse_unit(argv[i + 1], &value)) { state.brightness = value; i++; }
         else if (strcmp(argv[i], "--volume") == 0 && i + 1 < argc && parse_unit(argv[i + 1], &value)) { state.volume = value; i++; }
         else if (strcmp(argv[i], "--version") == 0) { puts(NOIIISE_VERSION); return 0; }
@@ -304,6 +353,17 @@ int main(int argc, char **argv) {
     action.sa_handler = on_terminate;
     sigaction(SIGTERM, &action, NULL);
     sigaction(SIGINT, &action, NULL);
+    action.sa_handler = on_child;
+    action.sa_flags = SA_NOCLDSTOP;
+    sigaction(SIGCHLD, &action, NULL);
+    /* Signals arrive only inside ppoll below, so none slips in between the
+     * loop's checks and the wait. `waiting` is the mask ppoll waits with. */
+    sigset_t blocked, waiting;
+    sigemptyset(&blocked);
+    sigaddset(&blocked, SIGTERM);
+    sigaddset(&blocked, SIGINT);
+    sigaddset(&blocked, SIGCHLD);
+    sigprocmask(SIG_BLOCK, &blocked, &waiting);
     /* Never outlive the shell that started us. */
     prctl(PR_SET_PDEATHSIG, SIGTERM);
 
@@ -318,16 +378,17 @@ int main(int argc, char **argv) {
     bool input_open = true;
     double retry_at = 0;
 
-    double terminate_deadline = 0;
+    /* Once input ends (quit, end of stdin, a signal) the engine fades out
+     * like a pause and leaves, STOP_SECONDS at most, even if pw-cat stalls. */
+    double stop_deadline = 0;
     for (;;) {
         if (terminate_requested && input_open) {
-            /* Asked to stop: fade out like a pause, then leave (0.5 s at most). */
             input_open = false;
             state.playing = false;
             apply_targets();
-            terminate_deadline = now_seconds() + 0.5;
         }
-        if (terminate_deadline > 0 && now_seconds() > terminate_deadline) break;
+        if (!input_open && stop_deadline == 0) stop_deadline = now_seconds() + STOP_SECONDS;
+        if (stop_deadline > 0 && now_seconds() >= stop_deadline) break;
         reap();
         if (stream.fd < 0 && wants_stream() && now_seconds() >= retry_at) {
             if (!open_stream()) {
@@ -351,12 +412,19 @@ int main(int argc, char **argv) {
             fds[count] = (struct pollfd){.fd = stream.fd, .events = POLLOUT};
             stream_index = count++;
         }
-        int timeout = -1;
-        if (stream.fd < 0 && wants_stream()) {
-            double wait = retry_at - now_seconds();
-            timeout = wait > 0 ? (int)(wait * 1000) + 1 : 0;
+        double wait = -1;
+        if (stream.fd < 0 && wants_stream()) wait = fmax(0, retry_at - now_seconds());
+        if (stop_deadline > 0) {
+            double left = fmax(0, stop_deadline - now_seconds());
+            wait = wait < 0 ? left : fmin(wait, left);
         }
-        int ready_count = poll(fds, (nfds_t)count, timeout);
+        struct timespec timeout = {0, 0};
+        if (wait > 0) {
+            timeout.tv_sec = (time_t)wait;
+            timeout.tv_nsec = (long)((wait - (double)timeout.tv_sec) * 1e9) + 1000000;
+            if (timeout.tv_nsec >= 1000000000L) { timeout.tv_sec++; timeout.tv_nsec -= 1000000000L; }
+        }
+        int ready_count = ppoll(fds, (nfds_t)count, wait < 0 ? NULL : &timeout, &waiting);
         if (ready_count < 0) {
             if (errno == EINTR) continue;
             break;
@@ -411,9 +479,6 @@ int main(int argc, char **argv) {
     }
 
     close_stream(false);
-    if (stream.pid > 0) {
-        kill(stream.pid, SIGTERM);
-        waitpid(stream.pid, NULL, 0);
-    }
+    stop_child();
     return 0;
 }

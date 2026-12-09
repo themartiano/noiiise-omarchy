@@ -31,7 +31,13 @@ const audio = {
 
   async start() {
     if (this.node) return
-    if (!this.starting) this.starting = this.create()
+    // A failed start (offline, say) is tried afresh on the next play.
+    if (!this.starting) this.starting = this.create().catch((error) => {
+      this.starting = null
+      if (this.context) this.context.close().catch(() => {})
+      this.context = null
+      throw error
+    })
     return this.starting
   },
 
@@ -112,22 +118,34 @@ const service = {
   setMono(on) { state.mono = !!on; changed() },
   touched() { card.focus({ preventScroll: true }) },
   wantsWheel() { return document.fullscreenElement === fieldBox || card.contains(document.activeElement) },
+  // Closed, the field has nothing to draw.
+  visible() { return card.classList.contains("open") || document.fullscreenElement === fieldBox },
 }
 
 let field = null
 let saveTimer = 0
+
+function save() {
+  clearTimeout(saveTimer)
+  saveTimer = 0
+  store.set("volume", state.volume.toFixed(3))
+  store.set("brightness", state.brightness.toFixed(3))
+  store.set("mono", state.mono ? "1" : "0")
+}
 
 function changed() {
   audio.sync()
   if (field) field.update()
   render()
   clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => {
-    store.set("volume", state.volume.toFixed(3))
-    store.set("brightness", state.brightness.toFixed(3))
-    store.set("mono", state.mono ? "1" : "0")
-  }, 300)
+  saveTimer = setTimeout(save, 300)
 }
+
+// A hidden tab stops drawing; coming back picks it up again.
+document.addEventListener("visibilitychange", () => { if (!document.hidden && field) field.request() })
+
+// Leaving before the save comes round still keeps the change.
+addEventListener("pagehide", () => { if (saveTimer) save() })
 
 // --- what the page shows ----------------------------------------------------------
 
@@ -324,17 +342,19 @@ window.noiiise = { state, audio, service }
 
 const text = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(url); return r.text() })
 
+// No field (no WebGL 2, or its shaders would not load): say so, and the box
+// still plays and pauses.
+function withoutField(error) {
+  console.warn("noiiise field:", error)
+  $("nogl").hidden = false
+  fieldBox.addEventListener("click", () => { service.toggle(); card.focus({ preventScroll: true }) })
+}
+
 Promise.all([
   fetch("themes.json").then((r) => r.json()).then((data) => { themes = data.themes }),
   Promise.all([text("shaders/clouds.frag"), text("shaders/grain.frag")]).then(([clouds, grain]) => {
-    try {
-      field = new Field($("field"), { clouds, grain }, service)
-    } catch (error) {
-      console.warn("noiiise field:", error)
-      $("nogl").hidden = false
-      $("field").addEventListener("click", () => service.toggle())
-    }
-  }),
+    field = new Field($("field"), { clouds, grain }, service)
+  }).catch(withoutField),
 ]).then(() => {
   buildThemes()
   applyTheme(initialTheme(), false)

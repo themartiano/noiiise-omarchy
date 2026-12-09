@@ -43,11 +43,12 @@ Panel {
     // Replacement bars hand widgets a facade without services; see Store.js.
     if (!found) found = Store.get()
     if (found && found !== service) service = found
-    if (service) service.setMono(mono)
+    // A choice made in the panel outlasts the setting each bar passes on.
+    if (service && !service.monoSaved) service.setMono(mono, false)
   }
 
   onBarChanged: bindService()
-  onMonoChanged: if (service) service.setMono(mono)
+  onMonoChanged: if (service) service.followMonoSetting(mono)
   Component.onCompleted: bindService()
   // The service may come up after this widget.
   Timer {
@@ -148,7 +149,7 @@ Panel {
           root.close()
           root.service.toggleImmersive()
         } else if (text === "m" || text === "M") {
-          root.service.setMono(!root.service.mono)
+          root.service.setMono(!root.service.mono, true)
         }
       }
 

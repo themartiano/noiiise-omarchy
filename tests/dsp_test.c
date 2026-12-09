@@ -26,6 +26,9 @@ static void test_swift_parity(const char *fixture) {
     static float reference[2 * 4800 * 4];
     size_t count = fread(reference, sizeof(float), sizeof reference / sizeof(float), file);
     fclose(file);
+    size_t expected = 0;
+    for (int w = 0; w < 4; w++) expected += 2 * (size_t)(windows[w][1] - windows[w][0]);
+    CHECK(count == expected, "%s holds %zu samples, not %zu", fixture, count, expected);
 
     nz_dsp_init(&dsp, 48000, 12345, 0.1);
     nz_dsp_set_targets(&dsp, 0.1, 0.6, true);

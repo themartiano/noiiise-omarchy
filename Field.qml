@@ -34,9 +34,14 @@ Item {
   readonly property real volume: service ? service.volume : Playback.VOLUME_DEFAULT
   readonly property real brightness: service ? service.brightness : Playback.BRIGHTNESS_DEFAULT
   readonly property color inkColor: service ? service.foreground : Commons.Color.foreground
-  readonly property color warmColor: service ? service.warm : Commons.Color.warning
+  readonly property color warmColor: service ? service.warm : (Commons.Color.warning || Commons.Color.urgent)
   readonly property color coolColor: service ? service.cool : Commons.Color.accent
-  readonly property real dpr: Window.window ? Window.window.devicePixelRatio : Screen.devicePixelRatio
+  // The window's own ratio where Qt exposes it, else its screen's; never 0.
+  readonly property real dpr: {
+    var ratio = Window.window ? Number(Window.window.devicePixelRatio) : NaN
+    if (!(ratio > 0)) ratio = Screen.devicePixelRatio
+    return ratio > 0 ? ratio : 1
+  }
   readonly property bool animates: !Style.reduceMotion
 
   // Someone used the field: dragged, clicked or scrolled.

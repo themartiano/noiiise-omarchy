@@ -43,11 +43,13 @@ zig cc -target wasm32-wasi -O2 -std=c11 -ffp-contract=off -Wall -Wextra -Werror 
   -mexec-model=reactor -Wl,--strip-all -o site/noiiise.wasm core/src/web.c core/src/noiiise.c
 
 python3 scripts/build-shaders.py /usr/lib/qt6/bin/qsb >/dev/null
+python3 scripts/build-site.py >/dev/null
 
 if $check; then
   status=0
   for f in bin/noiiise-engine-x86_64 bin/noiiise-engine-aarch64 bin/SHA256SUMS site/noiiise.wasm \
-           shaders/clouds.frag.qsb shaders/grain.frag.qsb site/shaders/clouds.frag site/shaders/grain.frag; do
+           shaders/clouds.frag.qsb shaders/grain.frag.qsb site/shaders/clouds.frag site/shaders/grain.frag \
+           site/playback.js; do
     if ! cmp -s "$f" "/src/$f"; then echo "out of date: $f"; status=1; fi
   done
   [ $status = 0 ] && echo "generated files match their sources"

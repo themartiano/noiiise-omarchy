@@ -99,12 +99,16 @@ export class Field {
 
   needsFrames() {
     const s = this.host.state
+    if (this.host.visible && !this.host.visible()) return false
+    // Without motion the field changes only when something does; update()
+    // draws that.
+    if (!this.animates) return false
     return s.playing || P.isSettling(this.clock) || this.gather > 0.001 || this.gatherTarget > 0
       || this.wave[3] > 0 || Math.abs(this.pulse) > 0.001
   }
 
   request() {
-    if (this.frameRequested) return
+    if (this.frameRequested || (this.host.visible && !this.host.visible())) return
     this.frameRequested = true
     requestAnimationFrame((now) => this.frame(now))
   }

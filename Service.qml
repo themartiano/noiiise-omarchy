@@ -35,6 +35,9 @@ Item {
   property real volume: Playback.VOLUME_DEFAULT
   property real brightness: Playback.BRIGHTNESS_DEFAULT
   property bool mono: false
+  // Mono is the widget's setting until someone picks it here (the panel's
+  // `m`); from then on the saved choice holds, on every bar.
+  property bool monoSaved: false
   // Once noise has played, the panel stops explaining itself.
   property bool hasPlayed: false
   property bool loaded: false
@@ -48,7 +51,9 @@ Item {
   readonly property color foreground: Commons.Color.foreground
   readonly property color popupBackground: Qt.rgba(Commons.Color.popups.background.r,
     Commons.Color.popups.background.g, Commons.Color.popups.background.b, 1)
-  property color warm: Commons.Color.warning
+  // Older shells have no `warning` color.
+  readonly property color warningColor: Commons.Color.warning || Commons.Color.urgent
+  property color warm: warningColor
   property color cool: Commons.Color.accent
 
   // Where the field was last touched, for the light that breathes out when
@@ -67,6 +72,8 @@ Item {
 
   function setPlaying(value) {
     value = !!value
+    // No engine to play into (it would not start, or keeps dying).
+    if (value && stopping) return
     if (value === playing) return
     playing = value
     if (value && !hasPlayed) {
@@ -76,10 +83,14 @@ Item {
     send(value ? "play" : "pause")
   }
 
+  // What changed before the saved state was read, so restoring it keeps that.
+  property var changedEarly: ({})
+
   function setVolume(value) {
     var next = Playback.clampVolume(value)
     if (Math.abs(next - volume) < 1e-6) return
     volume = next
+    if (!loaded) changedEarly.volume = true
     queue("volume")
   }
 
@@ -87,17 +98,32 @@ Item {
     var next = Playback.clampBrightness(value)
     if (Math.abs(next - brightness) < 1e-6) return
     brightness = next
+    if (!loaded) changedEarly.brightness = true
     queue("brightness")
   }
 
   function adjustVolume(delta) { setVolume(volume + delta) }
   function adjustBrightness(delta) { setBrightness(brightness + delta) }
 
-  function setMono(value) {
+  // `remember`: someone chose it here, rather than a widget passing on its setting.
+  function setMono(value, remember) {
     value = !!value
-    if (value === mono) return
-    mono = value
-    send("mono " + (value ? 1 : 0))
+    if (remember) {
+      monoSaved = true
+      if (!loaded) changedEarly.mono = true
+    }
+    if (value !== mono) {
+      mono = value
+      send("mono " + (value ? 1 : 0))
+    }
+    if (remember) saveSoon()
+  }
+
+  // The widget's Mono setting was changed: it rules again.
+  function followMonoSetting(value) {
+    monoSaved = false
+    setMono(value, false)
+    saveSoon()
   }
 
   function toggleImmersive() {
@@ -173,11 +199,20 @@ Item {
       onRead: function(line) { console.warn("noiiise-engine: " + line) }
     }
 
+    property bool launched: false
     onStarted: {
+      launched = true
       root.engineReady = false
       root.sendAll()
     }
+    // A launch that fails (a missing or non-executable binary) only ever
+    // reports that it isn't running.
+    onRunningChanged: {
+      if (running || launched || root.stopping) return
+      root.engineFailed("The noise engine could not start.")
+    }
     onExited: function(exitCode) {
+      launched = false
       root.engineReady = false
       if (root.stopping) return
       // Started again in a second, unless it keeps dying.
@@ -186,9 +221,7 @@ Item {
       recent.push(now)
       root.restartTimes = recent
       if (recent.length > 5) {
-        root.error = "The noise engine keeps stopping (exit " + exitCode + ")."
-        root.playing = false
-        root.stopping = true
+        root.engineFailed("The noise engine keeps stopping (exit " + exitCode + ").")
         return
       }
       restartTimer.restart()
@@ -199,6 +232,12 @@ Item {
     id: restartTimer
     interval: 1000
     onTriggered: root.startEngine()
+  }
+
+  function engineFailed(message) {
+    error = message
+    playing = false
+    stopping = true
   }
 
   function startEngine() {
@@ -246,21 +285,36 @@ Item {
   function restore(raw) {
     var saved = {}
     try { saved = JSON.parse(raw || "{}") || {} } catch (e) { saved = {} }
-    volume = Playback.clampVolume(saved.volume === undefined ? Playback.VOLUME_DEFAULT : saved.volume)
-    brightness = Playback.clampBrightness(saved.brightness === undefined ? Playback.BRIGHTNESS_DEFAULT : saved.brightness)
-    hasPlayed = saved.hasPlayed === true
+    if (!changedEarly.volume)
+      volume = Playback.clampVolume(saved.volume === undefined ? Playback.VOLUME_DEFAULT : saved.volume)
+    if (!changedEarly.brightness)
+      brightness = Playback.clampBrightness(saved.brightness === undefined ? Playback.BRIGHTNESS_DEFAULT : saved.brightness)
+    if (!changedEarly.mono && typeof saved.mono === "boolean") {
+      monoSaved = true
+      setMono(saved.mono, false)
+    }
+    hasPlayed = hasPlayed || saved.hasPlayed === true
+    var early = Object.keys(changedEarly).length > 0
+    changedEarly = ({})
     loaded = true
+    if (early) saveSoon()
   }
 
   function saveSoon() { if (loaded) saveTimer.restart() }
-  Timer {
-    id: saveTimer
-    interval: 800
-    onTriggered: stateFile.setText(JSON.stringify({
+  function save() {
+    saveTimer.stop()
+    var saved = {
       volume: Number(root.volume.toFixed(4)),
       brightness: Number(root.brightness.toFixed(4)),
       hasPlayed: root.hasPlayed
-    }, null, 2) + "\n")
+    }
+    if (root.monoSaved) saved.mono = root.mono
+    stateFile.setText(JSON.stringify(saved, null, 2) + "\n")
+  }
+  Timer {
+    id: saveTimer
+    interval: 800
+    onTriggered: root.save()
   }
 
   // --- theme tints --------------------------------------------------------
@@ -275,7 +329,7 @@ Item {
 
   function applyTints(raw) {
     var tints = Playback.themeTints(raw, null, null)
-    warm = tints.warm ? Qt.rgba(tints.warm[0], tints.warm[1], tints.warm[2], 1) : Commons.Color.warning
+    warm = tints.warm ? Qt.rgba(tints.warm[0], tints.warm[1], tints.warm[2], 1) : warningColor
     cool = tints.cool ? Qt.rgba(tints.cool[0], tints.cool[1], tints.cool[2], 1) : Commons.Color.accent
   }
 
@@ -320,7 +374,7 @@ Item {
     target: root.pluginId
 
     function toggle(): string { root.toggle(); return root.playing ? "playing" : "paused" }
-    function play(): string { root.play(); return "playing" }
+    function play(): string { root.play(); return root.playing ? "playing" : (root.error || "paused") }
     function pause(): string { root.pause(); return "paused" }
     function volume(value: string): string {
       root.setVolume(root.percentValue(root.volume, value))
@@ -339,8 +393,12 @@ Item {
   Component.onCompleted: Store.set(root)
   Component.onDestruction: {
     Store.clear(root)
+    // A change still waiting to be written is not lost with the plugin.
+    if (saveTimer.running) save()
     stopping = true
-    // The engine fades out on SIGTERM rather than cutting off mid-wave.
+    // SIGTERM asks the engine to fade out. The shell may still end it before
+    // the fade is done; pw-cat then goes with it (the engine sets it a
+    // parent-death signal).
     if (engine.running) engine.running = false
   }
 }
