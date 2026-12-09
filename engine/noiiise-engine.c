@@ -192,10 +192,12 @@ static void render_block(void) {
     stream.offset = 0;
 }
 
-/* Write as much as the pipe takes. False when pw-cat went away. */
+/* Write what the pipe takes, a few blocks at most, so commands and signals
+ * are never kept waiting behind a fast reader. False when pw-cat went away. */
 static bool pump(void) {
-    for (;;) {
+    for (int blocks = 0; blocks < 8;) {
         if (stream.pending == 0) {
+            blocks++;
             if (!state.playing && nz_dsp_is_silent(&dsp) && stream.tail == 0) {
                 close_stream(true);
                 return true;
@@ -211,6 +213,7 @@ static bool pump(void) {
         stream.offset += (size_t)wrote;
         stream.pending -= (size_t)wrote;
     }
+    return true;
 }
 
 static bool parse_unit(const char *text, double *out) {
@@ -315,7 +318,16 @@ int main(int argc, char **argv) {
     bool input_open = true;
     double retry_at = 0;
 
-    while (!terminate_requested) {
+    double terminate_deadline = 0;
+    for (;;) {
+        if (terminate_requested && input_open) {
+            /* Asked to stop: fade out like a pause, then leave (0.5 s at most). */
+            input_open = false;
+            state.playing = false;
+            apply_targets();
+            terminate_deadline = now_seconds() + 0.5;
+        }
+        if (terminate_deadline > 0 && now_seconds() > terminate_deadline) break;
         reap();
         if (stream.fd < 0 && wants_stream() && now_seconds() >= retry_at) {
             if (!open_stream()) {
