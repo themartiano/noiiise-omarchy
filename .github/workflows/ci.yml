@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: DSP parity, constants, engine protocol (Linux)
+        run: make test
+
+  generated:
+    # The committed engines, shaders and WebAssembly must be exactly what the
+    # sources build to, so nobody has to trust a binary in the repo.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rebuild and compare
+        run: scripts/build.sh --check
+      - name: Manifest is valid JSON
+        run: python3 -m json.tool manifest.json > /dev/null
