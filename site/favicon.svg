@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="322 -20 265 311">
+  <style>g{fill:#1a1b26}@media (prefers-color-scheme:dark){g{fill:#c0caf5}}</style>
+  <g>
+    <circle cx="383" cy="54" r="21"/>
+    <circle cx="454" cy="21" r="21"/>
+    <circle cx="526" cy="54" r="21"/>
+    <rect x="362" y="89" width="42" height="181" rx="21"/>
+    <rect x="433" y="56" width="42" height="214" rx="21"/>
+    <rect x="505" y="89" width="42" height="181" rx="21"/>
+  </g>
+</svg>
