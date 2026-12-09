@@ -159,7 +159,8 @@ Item {
     property real loudness: field.volume
     property real life: field.life
     property real grainPhase: field.grainPhase
-    property real grainSize: field.grainScale * field.dpr
+    // Never finer than a pixel and a half, or the grain turns to static.
+    property real grainSize: Math.max(1.6, field.grainScale * field.dpr)
     property real seed: field.seed
     property real radius: field.radius * field.dpr
     property vector4d pulse: Qt.vector4d(field.pulseCenter.x * width * field.dpr,

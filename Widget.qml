@@ -167,25 +167,30 @@ Panel {
           radius: Math.max(2, Style.cornerRadius - Style.spacing.popupPadding / 2)
         }
 
-        // One quiet line: where the noise sits, and how loud.
+        // One quiet line: where the noise sits and how loud, or until noise
+        // has played once, how to start. A fixed height, so the card never
+        // changes size under the pointer.
         Item {
           width: parent.width
-          height: Math.max(stateLabel.implicitHeight, level.implicitHeight)
+          height: Math.ceil(level.implicitHeight)
 
           Text {
             id: stateLabel
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - level.width - Style.space(12)
             textFormat: Text.PlainText
             text: !root.service ? "starting"
               : root.service.error !== "" ? root.service.error
+              : !root.service.hasPlayed && !root.playing ? "click to play · drag to shape · f full screen"
               : (root.playing ? "▸ " : "‖ ") + root.describe(root.service.brightness)
                 + (root.service.mono ? " · mono" : "")
-            color: root.service && root.service.error !== "" ? Commons.Color.urgent : Commons.Color.popups.text
+            color: root.service && root.service.error !== "" ? Commons.Color.urgent
+              : root.service && !root.service.hasPlayed && !root.playing ? root.dim
+              : Commons.Color.popups.text
             font.family: root.fontFamily
             font.pixelSize: Style.font.body
             elide: Text.ElideRight
-            width: parent.width - level.width - Style.space(12)
           }
 
           Text {
@@ -198,18 +203,6 @@ Panel {
             font.family: root.fontFamily
             font.pixelSize: Style.font.body
           }
-        }
-
-        // Shown until noise has played once.
-        Text {
-          visible: root.service ? !root.service.hasPlayed : true
-          width: parent.width
-          textFormat: Text.PlainText
-          text: "click to play · drag ↕ volume · drag ↔ deep to bright · f full screen"
-          color: root.dim
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
-          wrapMode: Text.Wrap
         }
       }
     }

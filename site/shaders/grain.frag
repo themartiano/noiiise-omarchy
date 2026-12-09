@@ -133,9 +133,9 @@ vec4 cloudColor(vec2 screen, vec2 resolution, float b, float loud, float life,
     // A broad drift leans parts of the field warmer or cooler.
     float tone = smoothstep(-0.22, 0.22, warp.y - warp.x) * 2.0 - 1.0;
     ink = mix(ink, tone > 0.0 ? mix(ink, warm, 0.5) : mix(ink, cool, 0.5), abs(tone) * 0.35);
-    vec3 shadow = (ink - background) * 0.05;
-    vec3 middle = (ink - background) * 0.30;
-    vec3 highlight = (ink - background) * 0.62;
+    vec3 shadow = (ink - background) * 0.02;
+    vec3 middle = (ink - background) * 0.28;
+    vec3 highlight = (ink - background) * 0.72;
 
     // Everything below is a step from the background, so it works on light
     // and dark themes alike.
@@ -143,7 +143,7 @@ vec4 cloudColor(vec2 screen, vec2 resolution, float b, float loud, float life,
     step3 = mix(step3, highlight, patchiness * patchiness * (0.38 + loud * 0.25) * mix(0.55, 1.0, life));
     // Volume is light: dim embers at the quiet end, a full field at the top.
     step3 *= (0.875 + mist * 0.28) * (0.5 + loud * (0.9 - 0.12 * loud));
-    step3 *= 1.0 + relief * (0.6 + loud * 0.57) * mix(0.6, 1.0, life);
+    step3 *= 1.0 + relief * (0.75 + loud * 0.6) * mix(0.6, 1.0, life);
     step3 += highlight * sheen * haze * (0.05 + loud * 0.14) * life;
     step3 += highlight * crest * 0.35 * depth;
     // Paused, the field lies still and spent: ashen, dim and flat.
@@ -170,10 +170,11 @@ vec3 grainColor(vec3 color, vec2 screen, vec2 resolution, float loud, float life
     float level = abs(inkLuma) > 0.02 ? clamp(lumaOf(step3) / inkLuma, 0.0, 1.0) : 0.5;
     // Strongest in the midtones, velvety in deep shadow.
     float response = 0.45 + 2.6 * level * clamp(1.1 - level, 0.0, 1.0);
-    response *= (0.52 + 0.8 * loud) * mix(0.78, 1.0, life);
+    // A desktop screen is seen from further away than a phone: quieter sand.
+    response *= (0.52 + 0.8 * loud) * mix(0.78, 1.0, life) * 0.6;
     step3 *= 1.0 + (grain * 0.30 + coarse * 0.12) * response;
     step3 += ink * (grain * 0.075 + coarse * 0.04) * response;
-    step3 += (grain - coarse) * response * 0.03 * abs(inkLuma) * vec3(1.0, -0.35, -0.9);
+    step3 += (grain - coarse) * response * 0.015 * abs(inkLuma) * vec3(1.0, -0.35, -0.9);
 
     vec2 fromPulse = (screen - pulse.xy) / max(1.0, min(resolution.x, resolution.y));
     step3 *= 1.0 + pulse.z * (0.08 + 0.2 * exp(-dot(fromPulse, fromPulse) * 3.0));
