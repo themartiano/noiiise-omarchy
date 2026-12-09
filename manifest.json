@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "id": "martiano.noiiise",
+  "name": "Noiiise",
+  "version": "1.0.0",
+  "author": "Martiano",
+  "license": "MIT",
+  "description": "Procedural noise for focus and sleep, from deep to bright, with an interactive field of sand that takes your theme's colors. The Noiiise iPhone app, in the Omarchy bar.",
+  "homepage": "https://github.com/themartiano/noiiise-desktop",
+  "kinds": [
+    "service",
+    "bar-widget",
+    "overlay"
+  ],
+  "keepLoaded": true,
+  "entryPoints": {
+    "service": "Service.qml",
+    "barWidget": "Widget.qml",
+    "overlay": "Overlay.qml"
+  },
+  "barWidget": {
+    "displayName": "Noiiise",
+    "description": "Noise for focus and sleep. Click to open the field; right-click to play or pause; scroll for volume.",
+    "category": "Media",
+    "aliases": [
+      "noise",
+      "white noise",
+      "brown noise",
+      "pink noise",
+      "focus",
+      "sleep",
+      "ambient"
+    ],
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "mono": false,
+      "showLevel": false
+    },
+    "schema": [
+      {
+        "key": "mono",
+        "type": "boolean",
+        "label": "Mono",
+        "description": "Play the same noise in both ears, for one earbud or a mono speaker.",
+        "defaultValue": false
+      },
+      {
+        "key": "showLevel",
+        "type": "boolean",
+        "label": "Show volume beside the icon",
+        "description": "The volume in percent next to the mark while noise plays.",
+        "defaultValue": false
+      }
+    ]
+  }
+}

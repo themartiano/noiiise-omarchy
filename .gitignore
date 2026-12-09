@@ -1,0 +1,4 @@
+shaders/generated/
+.cache/
+.DS_Store
+/tests/out/
