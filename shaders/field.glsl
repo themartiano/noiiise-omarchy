@@ -3,10 +3,11 @@
 // and the website (WebGL 2). scripts/build-shaders.py wraps this file in each
 // target's header; nothing here is target specific.
 //
-// Color comes from the active theme instead of the app's fixed palette. Every
-// color is a step from the theme's background toward its "ink" (the
-// foreground, tinted warm at the deep end and cool at the bright end), so the
-// same math draws light sand on dark themes and dark sand on light ones.
+// Color comes from the app's sand, adapted to the active theme. Every color is
+// a step from the theme's background toward its "ink" (the foreground's
+// lightness with the sand's hue, leaning toward the theme's warm accents at
+// the deep end and its cool ones at the bright end), so the same math draws
+// light sand on dark themes and dark sand on light ones.
 
 float fieldHash(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -54,6 +55,33 @@ float fieldFBM(vec2 p) {
 }
 
 float lumaOf(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+// The app's sand curve (its highlight color): amber and rose at the deep end,
+// steel and lavender at the bright end, warmest in between, never green.
+const float sandLuma = 0.427;
+vec3 sandHue(float b) {
+    return mix(vec3(0.56, 0.40, 0.29), vec3(0.47, 0.53, 0.57), b)
+        + sin(b * PI) * vec3(0.035, -0.09, 0.0);
+}
+
+// `c` rescaled to luma `target`, staying in gamut by giving up chroma.
+vec3 withLuma(vec3 c, float target) {
+    vec3 scaled = c * (target / max(lumaOf(c), 0.001));
+    float top = max(max(scaled.r, scaled.g), scaled.b);
+    if (top > 1.0) scaled = mix(scaled, vec3(target), (top - 1.0) / max(top - target, 0.001));
+    return scaled;
+}
+
+// The color the sand steps toward from the background: the foreground's
+// lightness carrying the sand's chroma, scaled with the theme's contrast so
+// light and dark themes get the same color strength. It may sit outside the
+// gamut; the field only ever goes part of the way there.
+vec3 sandInk(vec3 hue, vec3 background, vec3 foreground) {
+    float fg = lumaOf(foreground);
+    float contrast = abs(fg - lumaOf(background));
+    vec3 chroma = hue - vec3(lumaOf(hue));
+    return vec3(fg) + chroma * (contrast / sandLuma) * 1.15;
+}
 
 // `screen` in pixels, y down. Returns the cloud color and its depth (0 a far
 // gap, 1 a dense bank close to the glass).
@@ -107,13 +135,15 @@ vec4 cloudColor(vec2 screen, vec2 resolution, float b, float loud, float life,
     float patchiness = smoothstep(0.34 + cover, 0.74 + cover, warp.x * 0.45 + cloud * 0.65);
     float mist = fieldNoise(p * 0.8 + warp + vec2(3.7, t * 0.12));
 
-    // One continuous curve of the brightness coordinate: warm sand at the
-    // deep end, cool at the bright end, warmest in between never green.
-    vec3 tint = mix(warm, cool, b);
-    vec3 ink = mix(foreground, tint, 0.42);
+    // The app's sand, its hue nudged toward the theme's own warm and cool
+    // accents. Only its hue and chroma are kept: its lightness comes from the
+    // theme, so the sand is light on dark themes and dark on light ones.
+    vec3 hue = mix(sandHue(b), withLuma(mix(warm, cool, b), sandLuma), 0.4);
     // A broad drift leans parts of the field warmer or cooler.
     float tone = smoothstep(-0.22, 0.22, warp.y - warp.x) * 2.0 - 1.0;
-    ink = mix(ink, tone > 0.0 ? mix(ink, warm, 0.5) : mix(ink, cool, 0.5), abs(tone) * 0.35);
+    vec3 lean = withLuma(tone > 0.0 ? warm : cool, sandLuma);
+    hue = mix(hue, mix(hue, lean, 0.5), abs(tone) * 0.35);
+    vec3 ink = sandInk(hue, background, foreground);
     vec3 shadow = (ink - background) * 0.02;
     vec3 middle = (ink - background) * 0.28;
     vec3 highlight = (ink - background) * 0.72;
@@ -127,9 +157,11 @@ vec4 cloudColor(vec2 screen, vec2 resolution, float b, float loud, float life,
     step3 *= 1.0 + relief * (0.75 + loud * 0.6) * mix(0.6, 1.0, life);
     step3 += highlight * sheen * haze * (0.05 + loud * 0.14) * life;
     step3 += highlight * crest * 0.35 * depth;
-    // Paused, the field lies still and spent: ashen, dim and flat.
+    // Louder sand is more saturated, as in the app.
+    step3 = mix(vec3(lumaOf(step3)), step3, 0.8 + loud * 0.42 + haze * 0.07);
+    // Paused, the field lies still and spent: ashen, dim and flat, but still sand.
     float spent = 1.0 - life;
-    step3 = mix(step3, vec3(lumaOf(step3)), spent * 0.72) * (1.0 - spent * 0.3);
+    step3 = mix(step3, vec3(lumaOf(step3)), spent * 0.5) * (1.0 - spent * 0.3);
 
     vec2 uv = screen / max(resolution, vec2(1.0));
     float vignette = 1.0 - 0.3 * smoothstep(0.18, 0.8, length((uv - 0.5) * vec2(0.9, 1.0)));
