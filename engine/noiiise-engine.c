@@ -402,6 +402,7 @@ int main(int argc, char **argv) {
     snprintf(ready, sizeof ready, "{\"event\":\"ready\",\"version\":\"%s\"}", NOIIISE_VERSION);
     emit(ready);
     if (state.mpris && mpris_open()) apply_targets();
+    double bus_retry_at = now_seconds() + 10;
 
     char line[256];
     size_t line_length = 0;
@@ -430,6 +431,12 @@ int main(int argc, char **argv) {
             }
         }
         if (!input_open && !wants_stream() && stream.fd < 0) break;
+        /* A session bus that went away (or was not up yet) is tried again. */
+        if (state.mpris && input_open && mpris_fd() < 0 && now_seconds() >= bus_retry_at) {
+            bus_retry_at = now_seconds() + 10;
+            /* Players read everything afresh when the name appears. */
+            mpris_open();
+        }
 
         struct pollfd fds[3];
         int count = 0;
@@ -448,6 +455,10 @@ int main(int argc, char **argv) {
         }
         double wait = -1;
         if (stream.fd < 0 && wants_stream()) wait = fmax(0, retry_at - now_seconds());
+        if (state.mpris && input_open && mpris_fd() < 0) {
+            double until_bus = fmax(0, bus_retry_at - now_seconds());
+            wait = wait < 0 ? until_bus : fmin(wait, until_bus);
+        }
         if (stop_deadline > 0) {
             double left = fmax(0, stop_deadline - now_seconds());
             wait = wait < 0 ? left : fmin(wait, left);

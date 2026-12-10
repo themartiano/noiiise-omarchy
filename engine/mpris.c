@@ -20,6 +20,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <time.h>
 #include <unistd.h>
 
 #define BUS_NAME "org.mpris.MediaPlayer2.noiiise"
@@ -42,6 +43,8 @@ static struct {
     unsigned char *data;
     size_t length, capacity;
 } in, out;
+/* Bytes of an oversized message still to throw away as they arrive. */
+static uint64_t skipping = 0;
 
 static struct {
     bool playing;
@@ -129,16 +132,20 @@ static void dict_key(buf *b, const char *key) {
 
 /* --- the connection ----------------------------------------------------- */
 
+/* Room for n more bytes, or false: a message goes out whole or not at all,
+ * so a reader that never reads costs replies, never the stream's framing. */
+static bool out_reserve(size_t n) {
+    if (out.length + n <= out.capacity) return true;
+    size_t capacity = out.capacity ? out.capacity * 2 : 16384;
+    while (capacity < out.length + n) capacity *= 2;
+    if (capacity > 4 * MAX_MESSAGE) return false;
+    unsigned char *grown = realloc(out.data, capacity);
+    if (!grown) return false;
+    out.data = grown;
+    out.capacity = capacity;
+    return true;
+}
 static void out_append(const unsigned char *p, size_t n) {
-    if (out.length + n > out.capacity) {
-        size_t capacity = out.capacity ? out.capacity * 2 : 16384;
-        while (capacity < out.length + n) capacity *= 2;
-        if (capacity > 4 * MAX_MESSAGE) return; /* a reader that never reads */
-        unsigned char *grown = realloc(out.data, capacity);
-        if (!grown) return;
-        out.data = grown;
-        out.capacity = capacity;
-    }
     memcpy(out.data + out.length, p, n);
     out.length += n;
 }
@@ -177,7 +184,7 @@ static uint32_t send_message(uint8_t type, uint8_t flags, const char *path, cons
     if (signature && signature[0]) header_field_string(&h, F_SIGNATURE, "g", signature);
     array_end(&h, fields);
     pad(&h, 8);
-    if (h.full) return 0;
+    if (h.full || !out_reserve(h.n + (body ? body->n : 0))) return 0;
     out_append(h.data, h.n);
     if (body) out_append(body->data, body->n);
     return serial;
@@ -234,7 +241,8 @@ static double r_double(reader *r) {
 }
 /* Strings point into the message, which is NUL-terminated by the protocol. */
 static const char *r_string_of(reader *r, size_t length) {
-    if (r->bad || r->p + length + 1 > r->n || r->d[r->p + length] != 0) { r->bad = true; return ""; }
+    if (r->bad || r->p + length + 1 > r->n || r->d[r->p + length] != 0
+        || memchr(r->d + r->p, 0, length) != NULL) { r->bad = true; return ""; }
     const char *s = (const char *)r->d + r->p;
     r->p += length + 1;
     return s;
@@ -275,6 +283,12 @@ static bool parse_header(const unsigned char *d, size_t total, size_t fields_end
         } else if (strcmp(type, "u") == 0) {
             uint32_t value = r_u32(&r);
             if (code == F_REPLY_SERIAL) m->reply_serial = value;
+        } else if (type[0] && !type[1] && strchr("ybnqixtdh", type[0])) {
+            /* A field we don't know, of a fixed-size type: skip it. */
+            size_t size = strchr("y", type[0]) ? 1 : strchr("nq", type[0]) ? 2 : strchr("bihu", type[0]) ? 4 : 8;
+            r_align(&r, size);
+            if (r.bad || r.p + size > fields_end) return false;
+            r.p += size;
         } else {
             return false;
         }
@@ -449,47 +463,77 @@ static void handle_call(message *m) {
                     return;
                 }
             }
-            if (!m->body.bad && is(of, PLAYER_IFACE) && is(name, "Rate")) { reply(m, NULL, NULL); return; }
+            if (!m->body.bad && is(of, PLAYER_IFACE) && is(name, "Rate") && is(type, "d")) { reply(m, NULL, NULL); return; }
             reply_error(m, "org.freedesktop.DBus.Error.PropertyReadOnly", "read-only property");
             return;
         }
     }
     if (on_player && is(iface, PLAYER_IFACE)) {
-        const char *action = is(m->member, "Play") ? "play"
+        bool no_arguments = m->signature[0] == 0;
+        const char *action = !no_arguments ? NULL : is(m->member, "Play") ? "play"
             : is(m->member, "Pause") || is(m->member, "Stop") ? "pause"
             : is(m->member, "PlayPause") ? "toggle" : NULL;
         if (action) mpris_request(action, 0);
-        if (action || is(m->member, "Next") || is(m->member, "Previous") || is(m->member, "Seek")
-            || is(m->member, "SetPosition") || is(m->member, "OpenUri")) {
+        if (action || (no_arguments && (is(m->member, "Next") || is(m->member, "Previous")))
+            || (is(m->member, "Seek") && is(m->signature, "x"))
+            || (is(m->member, "SetPosition") && is(m->signature, "ox"))
+            || (is(m->member, "OpenUri") && is(m->signature, "s"))) {
             reply(m, NULL, NULL);
             return;
         }
+        if (is(m->member, "Play") || is(m->member, "Pause") || is(m->member, "PlayPause") || is(m->member, "Stop")
+            || is(m->member, "Next") || is(m->member, "Previous") || is(m->member, "Seek")
+            || is(m->member, "SetPosition") || is(m->member, "OpenUri")) {
+            reply_error(m, "org.freedesktop.DBus.Error.InvalidArgs", "invalid arguments");
+            return;
+        }
     }
-    if (on_player && is(iface, ROOT_IFACE)) {
+    if (on_player && is(iface, ROOT_IFACE) && (is(m->member, "Raise") || is(m->member, "Quit"))) {
+        if (m->signature[0]) { reply_error(m, "org.freedesktop.DBus.Error.InvalidArgs", "invalid arguments"); return; }
         if (is(m->member, "Raise")) mpris_request("raise", 0);
-        if (is(m->member, "Raise") || is(m->member, "Quit")) { reply(m, NULL, NULL); return; }
+        reply(m, NULL, NULL);
+        return;
     }
     reply_error(m, "org.freedesktop.DBus.Error.UnknownMethod", "unknown method");
 }
 
 /* Splits the received bytes into messages and answers the calls among them. */
+static uint32_t u32_at(const unsigned char *d, bool big) {
+    return big ? (uint32_t)d[0] << 24 | (uint32_t)d[1] << 16 | (uint32_t)d[2] << 8 | d[3]
+               : (uint32_t)d[0] | (uint32_t)d[1] << 8 | (uint32_t)d[2] << 16 | (uint32_t)d[3] << 24;
+}
+
 static bool drain_input(void) {
     size_t at = 0;
     for (;;) {
         size_t left = in.length - at;
+        if (skipping > 0) {
+            size_t drop = skipping < left ? (size_t)skipping : left;
+            at += drop;
+            skipping -= drop;
+            if (skipping > 0) break;
+            continue;
+        }
         if (left < 16) break;
         const unsigned char *d = in.data + at;
-        if (d[0] != 'l') return false; /* every peer on this bus is little-endian */
-        uint32_t body_length = (uint32_t)d[4] | (uint32_t)d[5] << 8 | (uint32_t)d[6] << 16 | (uint32_t)d[7] << 24;
-        uint32_t fields_length = (uint32_t)d[12] | (uint32_t)d[13] << 8 | (uint32_t)d[14] << 16 | (uint32_t)d[15] << 24;
-        if (body_length > MAX_MESSAGE || fields_length > MAX_MESSAGE) return false;
-        size_t fields_end = 16 + (size_t)fields_length;
-        size_t body_at = (fields_end + 7) / 8 * 8;
-        size_t total = body_at + body_length;
+        if (d[0] != 'l' && d[0] != 'B') return false; /* not D-Bus: the stream is lost */
+        bool big = d[0] == 'B';
+        uint32_t body_length = u32_at(d + 4, big);
+        uint32_t fields_length = u32_at(d + 12, big);
+        uint64_t fields_end = 16 + (uint64_t)fields_length;
+        uint64_t body_at = (fields_end + 7) / 8 * 8;
+        uint64_t total = body_at + body_length;
+        /* What we can't read (big-endian, a few peers send it) or won't hold
+         * (over 1 MiB, nothing a player needs) is skipped, unanswered. */
+        if (big || total > MAX_MESSAGE) {
+            skipping = total;
+            continue;
+        }
         if (left < total) break;
         message m;
-        if (parse_header(d, total, fields_end, body_at, &m) && m.type == METHOD_CALL) handle_call(&m);
-        at += total;
+        if (parse_header(d, (size_t)total, (size_t)fields_end, (size_t)body_at, &m) && m.type == METHOD_CALL)
+            handle_call(&m);
+        at += (size_t)total;
     }
     memmove(in.data, in.data + at, in.length - at);
     in.length -= at;
@@ -547,14 +591,26 @@ static bool bus_address(struct sockaddr_un *address, socklen_t *length) {
     return false;
 }
 
+/* The whole handshake shares one deadline, so a bus that stalls or babbles
+ * costs the engine a second at most, never its audio or its quit. */
+static struct timespec handshake_deadline;
+
+static int ms_left(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    long ms = (handshake_deadline.tv_sec - now.tv_sec) * 1000L + (handshake_deadline.tv_nsec - now.tv_nsec) / 1000000L;
+    return ms > 0 ? (int)ms : 0;
+}
+
 static bool read_line(int fd, char *line, size_t size) {
-    size_t n = 0;
-    while (n < size - 1) {
+    size_t n = 0, seen = 0;
+    while (n < size - 1 && seen++ < size) {
         struct pollfd p = {fd, POLLIN, 0};
-        if (poll(&p, 1, 2000) <= 0) return false;
+        int wait = ms_left();
+        if (wait == 0 || poll(&p, 1, wait) <= 0) return false;
         char c;
         ssize_t got = read(fd, &c, 1);
-        if (got < 0 && errno == EINTR) continue;
+        if (got < 0 && (errno == EINTR || errno == EAGAIN)) continue;
         if (got <= 0) return false;
         if (c == '\n') { line[n] = 0; return true; }
         if (c != '\r') line[n++] = c;
@@ -564,8 +620,11 @@ static bool read_line(int fd, char *line, size_t size) {
 
 static bool write_all(int fd, const char *s, size_t n) {
     while (n > 0) {
+        struct pollfd p = {fd, POLLOUT, 0};
+        int wait = ms_left();
+        if (wait == 0 || poll(&p, 1, wait) <= 0) return false;
         ssize_t sent = send(fd, s, n, MSG_NOSIGNAL);
-        if (sent < 0 && errno == EINTR) continue;
+        if (sent < 0 && (errno == EINTR || errno == EAGAIN)) continue;
         if (sent <= 0) return false;
         s += sent;
         n -= (size_t)sent;
@@ -577,9 +636,20 @@ bool mpris_open(void) {
     struct sockaddr_un address;
     socklen_t length;
     if (bus >= 0 || !bus_address(&address, &length)) return false;
-    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
     if (fd < 0) return false;
-    if (connect(fd, (struct sockaddr *)&address, length) != 0) { close(fd); return false; }
+    clock_gettime(CLOCK_MONOTONIC, &handshake_deadline);
+    handshake_deadline.tv_sec += 1;
+    if (connect(fd, (struct sockaddr *)&address, length) != 0) {
+        struct pollfd p = {fd, POLLOUT, 0};
+        int error = 0;
+        socklen_t error_length = sizeof error;
+        if ((errno != EINPROGRESS && errno != EAGAIN) || poll(&p, 1, ms_left()) <= 0
+            || getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &error_length) != 0 || error != 0) {
+            close(fd);
+            return false;
+        }
+    }
 
     /* SASL EXTERNAL: our uid, in hex of its decimal digits. */
     char uid[32], auth[128], line[256];
@@ -592,16 +662,18 @@ bool mpris_open(void) {
         close(fd);
         return false;
     }
-    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
     bus = fd;
+    in.length = out.length = 0;
+    skipping = 0;
 
     send_message(METHOD_CALL, 0, "/org/freedesktop/DBus", "org.freedesktop.DBus", "Hello",
                  "org.freedesktop.DBus", 0, NULL, NULL, NULL);
-    /* Replace a previous engine's claim (a shell restarting), and let the
-     * next one replace ours. */
+    /* Replace a previous engine's claim (a shell restarting) and let the next
+     * one replace ours. Never queue: a displaced engine must not get the name
+     * back later, when it may have stopped answering. */
     buf b = {.n = 0};
     put_string(&b, BUS_NAME);
-    put_u32(&b, 1 | 2); /* ALLOW_REPLACEMENT | REPLACE_EXISTING */
+    put_u32(&b, 1 | 2 | 4); /* ALLOW_REPLACEMENT | REPLACE_EXISTING | DO_NOT_QUEUE */
     send_message(METHOD_CALL, NO_REPLY_EXPECTED, "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName",
                  "org.freedesktop.DBus", 0, NULL, "su", &b);
     flush();
@@ -615,7 +687,8 @@ bool mpris_wants_write(void) { return bus >= 0 && out.length > 0; }
 bool mpris_service(bool readable, bool writable) {
     if (bus < 0) return false;
     if (readable) {
-        for (;;) {
+        /* A bounded share per wakeup, so a busy bus never holds up the audio. */
+        for (int round = 0; round < 8; round++) {
             if (in.capacity - in.length < 4096) {
                 size_t capacity = in.capacity ? in.capacity * 2 : 16384;
                 if (capacity > 2 * MAX_MESSAGE + 65536) goto lost;
@@ -642,13 +715,38 @@ lost:
     return false;
 }
 
+/* D-Bus drops a peer that sends invalid UTF-8: keep whole valid sequences
+ * (no control characters, overlongs or surrogates), '?' for anything else. */
+static size_t utf8_clean(const char *text, char *out_text, size_t size) {
+    const unsigned char *s = (const unsigned char *)text;
+    size_t n = 0;
+    while (*s && n < size - 1) {
+        size_t length = *s < 0x80 ? 1 : (*s >> 5) == 0x6 ? 2 : (*s >> 4) == 0xe ? 3 : (*s >> 3) == 0x1e ? 4 : 0;
+        bool valid = length > 0 && !(length == 1 && *s < 0x20);
+        uint32_t code = length == 1 ? *s : length == 2 ? (*s & 0x1fu) : length == 3 ? (*s & 0x0fu) : (*s & 0x07u);
+        for (size_t i = 1; valid && i < length; i++) {
+            if ((s[i] & 0xc0) != 0x80) valid = false;
+            else code = code << 6 | (s[i] & 0x3fu);
+        }
+        if (valid && ((length == 2 && code < 0x80) || (length == 3 && code < 0x800) || (length == 4 && code < 0x10000)
+                      || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) || code == 0x7f)) valid = false;
+        if (!valid) {
+            out_text[n++] = '?';
+            s++;
+            continue;
+        }
+        if (n + length > size - 1) break; /* never cut a character in half */
+        memcpy(out_text + n, s, length);
+        n += length;
+        s += length;
+    }
+    out_text[n] = 0;
+    return n;
+}
+
 void mpris_publish(bool playing, double volume, const char *title) {
     char clean[sizeof shown.title];
-    size_t n = 0;
-    /* D-Bus strings must be valid UTF-8: keep printable ASCII only. */
-    for (const char *c = title ? title : ""; *c && n < sizeof clean - 1; c++)
-        clean[n++] = ((unsigned char)*c >= 0x20 && (unsigned char)*c < 0x7f) ? *c : '?';
-    clean[n] = 0;
+    size_t n = utf8_clean(title ? title : "", clean, sizeof clean);
 
     bool status_changed = !shown.known || shown.playing != playing;
     bool volume_changed = !shown.known || shown.volume != volume;

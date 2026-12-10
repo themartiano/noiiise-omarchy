@@ -47,12 +47,22 @@ $D org.mpris.MediaPlayer2.Player.Pause > /dev/null
 $D org.mpris.MediaPlayer2.Raise > /dev/null
 $D org.freedesktop.DBus.Properties.Set string:org.mpris.MediaPlayer2.Player string:Volume variant:double:0.25 > /dev/null
 ! $D org.mpris.MediaPlayer2.Player.Bogus > /dev/null 2>&1 || fail "an unknown method succeeded"
+! $D org.mpris.MediaPlayer2.Player.Pause string:x > /dev/null 2>&1 || fail "Pause with an argument succeeded"
+$D org.freedesktop.DBus.Peer.Ping > /dev/null || fail "Ping"
 sleep 0.2
 grep -q '"action":"toggle"' "$WORK/events" || fail "PlayPause did not reach the shell"
 grep -q '"action":"pause"' "$WORK/events" || fail "Pause did not reach the shell"
 grep -q '"action":"raise"' "$WORK/events" || fail "Raise did not reach the shell"
 grep -q '"action":"volume","value":0.2500' "$WORK/events" || fail "Volume did not reach the shell"
 get .Player PlaybackStatus | grep -q '"Paused"' || fail "a request changed the state by itself"
+
+# A title in any language survives; bytes that aren't UTF-8 don't reach the bus.
+echo "title Café ruído" >&3
+sleep 0.2
+$D org.freedesktop.DBus.Properties.Get string:org.mpris.MediaPlayer2.Player string:Metadata | grep -q 'Café ruído' || fail "UTF-8 title"
+printf 'title bad \377 byte\n' >&3
+sleep 0.2
+$D org.freedesktop.DBus.Properties.Get string:org.mpris.MediaPlayer2.Player string:Metadata | grep -q 'bad ? byte' || fail "invalid UTF-8 title"
 
 echo play >&3
 sleep 0.3
