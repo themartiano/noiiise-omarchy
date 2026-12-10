@@ -161,15 +161,30 @@ function describe(b) {
   return "bright"
 }
 
+// The fill up to the knob is drawn from --p, as Omarchy's PanelSlider fills.
+function setSlider(input, value, minimum) {
+  if (document.activeElement !== input || !input.matches(":active")) input.value = String(value)
+  input.style.setProperty("--p", ((value - minimum) / (1 - minimum) * 100).toFixed(2) + "%")
+}
+
 function render() {
   const percent = Math.round(state.volume * 100)
   const stateEl = $("state")
   const hint = !state.hasPlayed && !state.playing && !state.error
   stateEl.textContent = state.error ? state.error
-    : hint ? "click to play · drag to shape · f full screen"
-    : (state.playing ? "▸ " : "‖ ") + describe(state.brightness) + (state.mono ? " · mono" : "")
+    : hint ? "or click the field · drag to shape it"
+    : (state.playing ? "playing" : "paused") + (state.mono ? " · mono" : "")
   stateEl.className = "state" + (state.error ? " error" : hint ? " hint" : "")
+  const play = $("play")
+  play.classList.toggle("on", state.playing)
+  play.title = state.playing ? "Pause · space" : "Play · space"
+  play.setAttribute("aria-label", state.playing ? "Pause" : "Play")
+  $("mono").setAttribute("aria-pressed", String(state.mono))
+  $("mono").title = state.mono ? "Mono is on · m" : "Mono · m"
+  setSlider($("volume"), state.volume, 0.01)
+  setSlider($("brightness"), state.brightness, 0)
   $("level").textContent = percent + "%"
+  $("tone").textContent = describe(state.brightness)
   mark.classList.toggle("playing", state.playing)
   mark.title = state.error ? "Noiiise · " + state.error
     : "Noiiise · " + (state.playing ? "playing" : "paused") + " · " + describe(state.brightness) + " · " + percent + "%"
@@ -203,6 +218,10 @@ function toggleFullScreen() {
 
 function onKey(e) {
   if (e.metaKey || e.ctrlKey || e.altKey) return
+  // A focused button or slider handles its own keys.
+  const tag = e.target.tagName
+  if (tag === "BUTTON" && (e.key === " " || e.key === "Enter")) return
+  if (tag === "INPUT" && e.key.startsWith("Arrow")) return
   const step = e.shiftKey ? 0.01 : 0.05
   switch (e.key) {
     case " ": case "Enter": service.toggle(); break
@@ -223,6 +242,16 @@ function onKey(e) {
 }
 // The field is inside the card, so its keys reach the card too.
 card.addEventListener("keydown", onKey)
+
+// --- the card's controls, as the panel's ------------------------------------------
+
+$("play").addEventListener("click", () => service.toggle())
+$("mono").addEventListener("click", () => service.setMono(!state.mono))
+$("full").addEventListener("click", toggleFullScreen)
+// iPhone Safari can't put an element full screen.
+if (!fieldBox.requestFullscreen) $("full").hidden = true
+$("volume").addEventListener("input", (e) => service.setVolume(Number(e.target.value)))
+$("brightness").addEventListener("input", (e) => service.setBrightness(Number(e.target.value)))
 document.addEventListener("fullscreenchange", () => {
   const full = document.fullscreenElement === fieldBox
   if (field) {

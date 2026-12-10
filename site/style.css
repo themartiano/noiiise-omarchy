@@ -201,10 +201,75 @@ h1 {
   font-size: 13px;
   line-height: 1.4;
 }
-.state { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.line { align-items: center; gap: 6px; margin-top: 10px; }
+.state { flex: 1; min-width: 0; margin-left: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Omarchy's PanelActionButton: a small square icon button, a faint fill on hover. */
+.act {
+  flex: none;
+  display: grid; place-items: center;
+  width: 28px; height: 28px; padding: 0;
+  border: 0; border-radius: 0;
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+  transition: background-color 60ms linear, color 60ms linear;
+}
+.act svg { width: 18px; height: 18px; fill: currentColor; display: block; }
+@media (hover: hover) { .act:hover { background: var(--faint); color: var(--fg); } }
+.act[hidden] { display: none; }
+#play { color: var(--fg); margin-left: -4px; }
+#play .i-pause, #play.on .i-play { display: none; }
+#play.on .i-pause { display: inline; }
+.act[aria-pressed="true"] { color: var(--accent); }
+
+/* Omarchy's PanelSlider under a section header: a thin track in the selection
+   color, filled in the foreground up to a round knob ringed in the background. */
+.slider { display: block; margin-top: 8px; --knob: 14px; }
+.slider .head {
+  display: flex; justify-content: space-between;
+  padding: 0 calc(var(--knob) / 2);
+  color: var(--dim); font-size: 12px; font-weight: 700; line-height: 1.5;
+}
+.slider .head b { font-variant-numeric: tabular-nums; }
+.slider input {
+  display: block; width: 100%; height: 24px; margin: 0;
+  background: transparent; cursor: pointer;
+  -webkit-appearance: none; appearance: none;
+  touch-action: pan-y;
+}
+.slider input:focus-visible { outline-offset: 0; }
+.slider input::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 2px;
+  background: linear-gradient(var(--fg), var(--fg)) 0 / var(--p, 50%) 100% no-repeat,
+    color-mix(in srgb, var(--accent) 30%, var(--sel));
+}
+.slider input::-moz-range-track { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--accent) 30%, var(--sel)); }
+.slider input::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--fg); }
+.slider input::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: var(--knob); height: var(--knob); margin-top: calc(2px - var(--knob) / 2);
+  border-radius: 50%; border: 2px solid var(--bg); background: var(--fg);
+  transition: transform 110ms ease-out;
+}
+.slider input::-moz-range-thumb {
+  width: var(--knob); height: var(--knob); box-sizing: border-box;
+  border-radius: 50%; border: 2px solid var(--bg); background: var(--fg);
+  transition: transform 110ms ease-out;
+}
+.slider input:active::-webkit-slider-thumb { transform: scale(1.15); }
+.slider input:active::-moz-range-thumb { transform: scale(1.15); }
+@media (hover: hover) {
+  .slider input:hover::-webkit-slider-thumb { transform: scale(1.15); }
+  .slider input:hover::-moz-range-thumb { transform: scale(1.15); }
+}
+@media (pointer: coarse) {
+  .slider { --knob: 20px; }
+  .slider input { height: 36px; }
+  .act { width: 40px; height: 40px; }
+}
 .state.hint { color: var(--dim); }
 .state.error { color: var(--accent); }
-.level { color: var(--dim); font-variant-numeric: tabular-nums; }
 
 .desk-hint {
   position: absolute;

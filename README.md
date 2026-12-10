@@ -33,6 +33,8 @@ To remove it: `omarchy plugin remove martiano.noiiise`.
 | Field | click | play or pause |
 | | drag | up and down for volume, sideways from deep to bright |
 | | scroll | the same: vertical, horizontal (or Shift) |
+| Panel | buttons | play or pause, mono, full screen |
+| | sliders | volume, tone (deep to bright), as in Omarchy's audio panel |
 | Keys | `Space` `Enter` | play or pause |
 | | `↑` `↓` `k` `j` | volume (`Shift` for finer steps) |
 | | `←` `→` `h` `l` | deeper, brighter |
@@ -80,9 +82,11 @@ which it opens on play and closes once a pause has faded to silence, so
 nothing holds the audio device while paused.
 
 **Field.** Two passes, as on the phone: broad clouds at half resolution, then
-grain at full resolution. Every color is a step from the theme's background
-toward its foreground, tinted with the theme's warm (yellow, red) and cool
-(blue, magenta) colors, so it fits light and dark themes and follows a theme
+grain at full resolution. The color is the app's sand (amber and rose at the
+deep end, steel and lavender at the bright end) leaning toward the theme's
+warm (yellow, red) and cool (blue, magenta) colors. Its lightness comes from
+the theme: every color is a step from the background toward the foreground,
+so the sand is light on dark themes, dark on light ones, and follows a theme
 change. Nothing is drawn while the field is closed, or paused and settled.
 
 ## Building
