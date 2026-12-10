@@ -128,7 +128,8 @@ Item {
       radius: Style.cornerRadius
       color: Commons.Color.popups.background
       borderSpec: Border.flat(Commons.Color.popups.border, Math.max(1, Style.space(2)))
-      opacity: shown ? 1 : 0
+      // See-through until the pointer is on it, so the sand shows through.
+      opacity: cardHover.hovered ? 1 : shown ? 0.6 : 0
       visible: opacity > 0
       enabled: shown
 

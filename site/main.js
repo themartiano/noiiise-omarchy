@@ -288,7 +288,7 @@ function wake() {
   restTimer = setTimeout(rest, 2200)
 }
 function rest() {
-  if ($("controls").matches(":hover, :focus-within")) { restTimer = setTimeout(rest, 2200); return }
+  if ($("controls").matches(":hover, :has(:focus-visible)")) { restTimer = setTimeout(rest, 2200); return }
   stage.classList.remove("awake")
 }
 stage.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") wake() })
