@@ -211,9 +211,15 @@ mark.addEventListener("wheel", (e) => {
 
 // --- keys, as the panel's -------------------------------------------------------
 
+// Where focus goes back to after full screen: the control that asked for it.
+let focusBeforeFullScreen = null
+
 function toggleFullScreen() {
   if (document.fullscreenElement) document.exitFullscreen()
-  else if (fieldBox.requestFullscreen) fieldBox.requestFullscreen().catch(() => {})
+  else if (fieldBox.requestFullscreen) {
+    focusBeforeFullScreen = document.activeElement
+    fieldBox.requestFullscreen().catch(() => {})
+  }
 }
 
 function onKey(e) {
@@ -258,7 +264,9 @@ document.addEventListener("fullscreenchange", () => {
     field.radius = full ? 0 : 2
     field.request()
   }
-  card.focus({ preventScroll: true })
+  const back = !full && focusBeforeFullScreen && card.contains(focusBeforeFullScreen) ? focusBeforeFullScreen : card
+  if (!full) focusBeforeFullScreen = null
+  back.focus({ preventScroll: true })
 })
 
 // --- themes --------------------------------------------------------------------

@@ -229,7 +229,7 @@ h1 {
 .slider .head {
   display: flex; justify-content: space-between;
   padding: 0 calc(var(--knob) / 2);
-  color: var(--dim); font-size: 12px; font-weight: 700; line-height: 1.5;
+  color: color-mix(in srgb, var(--fg) 80%, var(--bg)); font-size: 12px; font-weight: 700; line-height: 1.5;
 }
 .slider .head b { font-variant-numeric: tabular-nums; }
 .slider input {

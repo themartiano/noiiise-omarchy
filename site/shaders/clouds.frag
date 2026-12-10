@@ -97,8 +97,12 @@ vec3 withLuma(vec3 c, float target) {
 // light and dark themes get the same color strength. It may sit outside the
 // gamut; the field only ever goes part of the way there.
 vec3 sandInk(vec3 hue, vec3 background, vec3 foreground) {
+    float bg = lumaOf(background);
     float fg = lumaOf(foreground);
-    float contrast = abs(fg - lumaOf(background));
+    // A theme whose foreground is about as light as its background still
+    // gets sand: it steps away from the background, lighter on dark ones.
+    if (abs(fg - bg) < 0.25) fg = bg + (bg < 0.5 ? 0.25 : -0.25);
+    float contrast = abs(fg - bg);
     vec3 chroma = hue - vec3(lumaOf(hue));
     return vec3(fg) + chroma * (contrast / sandLuma) * 1.15;
 }

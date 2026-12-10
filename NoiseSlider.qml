@@ -18,7 +18,8 @@ Column {
   property string fontFamily: Style.font.family
 
   readonly property real shownValue: slider.dragging ? slider.liveValue : value
-  readonly property color foreground: bar ? bar.foreground : Commons.Color.popups.text
+  // The panel's text color, as the rest of the card, rather than the bar's.
+  readonly property color foreground: Commons.Color.popups.text
 
   signal moved(real value)
 
@@ -60,6 +61,9 @@ Column {
     maximum: root.maximum
     step: root.step
     value: root.value
+    fillColor: root.foreground
+    knobColor: root.foreground
+    trackColor: Style.selectedFillFor(root.foreground, Commons.Color.accent)
     onMoved: function(v) { root.moved(v) }
   }
 }
