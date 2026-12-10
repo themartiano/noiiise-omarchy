@@ -117,9 +117,9 @@ const service = {
   adjustBrightness(d) { this.setBrightness(state.brightness + d) },
   setMono(on) { state.mono = !!on; changed() },
   touched() { card.focus({ preventScroll: true }) },
-  wantsWheel() { return document.fullscreenElement === fieldBox || card.contains(document.activeElement) },
+  wantsWheel() { return document.fullscreenElement === stage || card.contains(document.activeElement) },
   // Closed, the field has nothing to draw.
-  visible() { return card.classList.contains("open") || document.fullscreenElement === fieldBox },
+  visible() { return card.classList.contains("open") || document.fullscreenElement === stage },
 }
 
 let field = null
@@ -152,6 +152,8 @@ addEventListener("pagehide", () => { if (saveTimer) save() })
 const card = $("card")
 const screen = $("screen")
 const fieldBox = $("fieldBox")
+// What goes full screen: the field, with the controls floating over it.
+const stage = $("stage")
 const mark = $("mark")
 
 function describe(b) {
@@ -168,6 +170,7 @@ function setSlider(input, value, minimum) {
 }
 
 function render() {
+  if (document.fullscreenElement === stage) wake()
   const percent = Math.round(state.volume * 100)
   const stateEl = $("state")
   const hint = !state.hasPlayed && !state.playing && !state.error
@@ -216,9 +219,9 @@ let focusBeforeFullScreen = null
 
 function toggleFullScreen() {
   if (document.fullscreenElement) document.exitFullscreen()
-  else if (fieldBox.requestFullscreen) {
+  else if (stage.requestFullscreen) {
     focusBeforeFullScreen = document.activeElement
-    fieldBox.requestFullscreen().catch(() => {})
+    stage.requestFullscreen().catch(() => {})
   }
 }
 
@@ -255,19 +258,41 @@ $("play").addEventListener("click", () => service.toggle())
 $("mono").addEventListener("click", () => service.setMono(!state.mono))
 $("full").addEventListener("click", toggleFullScreen)
 // iPhone Safari can't put an element full screen.
-if (!fieldBox.requestFullscreen) $("full").hidden = true
+if (!stage.requestFullscreen) $("full").hidden = true
 $("volume").addEventListener("input", (e) => service.setVolume(Number(e.target.value)))
 $("brightness").addEventListener("input", (e) => service.setBrightness(Number(e.target.value)))
 document.addEventListener("fullscreenchange", () => {
-  const full = document.fullscreenElement === fieldBox
+  const full = document.fullscreenElement === stage
   if (field) {
     field.radius = full ? 0 : 2
     field.request()
   }
-  const back = !full && focusBeforeFullScreen && card.contains(focusBeforeFullScreen) ? focusBeforeFullScreen : card
+  const leave = $("full")
+  leave.classList.toggle("on", full)
+  leave.title = full ? "Leave full screen · esc" : "Full screen · f"
+  leave.setAttribute("aria-label", full ? "Leave full screen" : "Full screen")
+  const back = full ? stage
+    : focusBeforeFullScreen && card.contains(focusBeforeFullScreen) ? focusBeforeFullScreen : card
   if (!full) focusBeforeFullScreen = null
   back.focus({ preventScroll: true })
+  wake()
 })
+
+// In full screen, moving the pointer brings the controls up at the bottom;
+// they leave once it rests, unless the pointer or focus is on them.
+let restTimer = 0
+function wake() {
+  clearTimeout(restTimer)
+  if (document.fullscreenElement !== stage) { stage.classList.remove("awake"); return }
+  stage.classList.add("awake")
+  restTimer = setTimeout(rest, 2200)
+}
+function rest() {
+  if ($("controls").matches(":hover, :focus-within")) { restTimer = setTimeout(rest, 2200); return }
+  stage.classList.remove("awake")
+}
+stage.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") wake() })
+stage.addEventListener("pointerdown", wake)
 
 // --- themes --------------------------------------------------------------------
 

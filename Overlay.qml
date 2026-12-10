@@ -9,8 +9,8 @@ import "Store.js" as Store
 
 // The field, full screen: the iPhone app on the desktop. Nothing on screen but
 // the sand. The same pointer gestures as the panel, plus the panel's keys;
-// Esc or f leaves. A line of state shows for a moment whenever something
-// changes, then gets out of the way.
+// Esc or f leaves. The panel's controls come up at the bottom while the
+// pointer moves or something changes, then get out of the way.
 //
 // Summon: omarchy-shell martiano.noiiise immersive
 //         omarchy-shell shell toggle martiano.noiiise '{}'
@@ -63,13 +63,6 @@ Item {
     function onBrightnessChanged() { root.showStatus() }
   }
 
-  function describe(brightness) {
-    if (brightness < 0.2) return "deep"
-    if (brightness < 0.45) return "warm"
-    if (brightness < 0.7) return "soft"
-    return "bright"
-  }
-
   OverlayWindow {
     shown: root.opened
     WlrLayershell.namespace: "noiiise"
@@ -115,24 +108,51 @@ Item {
       }
     }
 
-    Text {
+    // Moving the pointer brings the panel's controls up at the bottom; they
+    // leave again once it rests, unless the pointer is over them.
+    HoverHandler {
+      id: pointer
+      readonly property point at: point.position
+      onAtChanged: if (root.opened) root.showStatus()
+    }
+
+    BorderSurface {
+      id: card
+      readonly property bool shown: root.statusShown || cardHover.hovered
+      readonly property real padding: Style.spacing.popupPadding
       anchors.horizontalCenter: parent.horizontalCenter
       anchors.bottom: parent.bottom
-      anchors.bottomMargin: Style.space(40)
-      textFormat: Text.PlainText
-      text: !root.noise ? "noiiise"
-        : (root.noise.playing ? "▸ " : "‖ ") + root.describe(root.noise.brightness)
-          + "   " + Math.round(root.noise.volume * 100) + "%"
-          + (root.noise.hasPlayed ? "" : "   ·   click to play · drag to shape · esc")
-      color: Commons.Color.foreground
-      font.family: Style.font.family
-      font.pixelSize: Style.font.body
-      opacity: root.statusShown ? 0.72 : 0
+      anchors.bottomMargin: Style.space(40) - (shown ? 0 : Style.space(8))
+      width: Math.min(parent.width - Style.space(32), Style.space(380) + padding * 2)
+      height: controls.implicitHeight + padding * 2
+      radius: Style.cornerRadius
+      color: Commons.Color.popups.background
+      borderSpec: Border.flat(Commons.Color.popups.border, Math.max(1, Style.space(2)))
+      opacity: shown ? 1 : 0
+      visible: opacity > 0
+      enabled: shown
+
       Behavior on opacity {
-        NumberAnimation {
-          duration: Style.duration(root.statusShown ? 180 : 120)
-          easing.type: Easing.OutCubic
-        }
+        NumberAnimation { duration: Style.duration(card.shown ? 180 : 120); easing.type: Easing.OutCubic }
+      }
+      Behavior on anchors.bottomMargin {
+        NumberAnimation { duration: Style.duration(card.shown ? 180 : 120); easing.type: Easing.OutCubic }
+      }
+
+      HoverHandler {
+        id: cardHover
+        onHoveredChanged: if (!hovered) root.showStatus()
+      }
+
+      Controls {
+        id: controls
+        x: card.padding
+        y: card.padding
+        width: card.width - card.padding * 2
+        service: root.noise
+        fullScreen: true
+        hint: "or click the field · drag to shape it · esc leaves"
+        onFullScreenRequested: root.dismiss()
       }
     }
   }

@@ -169,97 +169,15 @@ Panel {
           radius: Math.max(2, Style.cornerRadius - Style.spacing.popupPadding / 2)
         }
 
-        // Omarchy's own controls: a play button with the state beside it and
-        // the mono and full screen actions at the right, then the audio
-        // panel's sliders. A fixed height, so the card never changes size
-        // under the pointer.
-        Item {
+        Controls {
           width: parent.width
-          height: Math.max(playButton.height, Math.ceil(stateLabel.implicitHeight))
-
-          PanelActionButton {
-            id: playButton
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            iconText: root.playing ? "\udb80\udfe4" : "\udb81\udc0a"  // pause, play
-            tooltipText: root.playing ? "Pause · space" : "Play · space"
-            foreground: Commons.Color.popups.text
-            fontFamily: root.fontFamily
-            enabled: !!root.service
-            onClicked: root.service.toggle()
-          }
-
-          Text {
-            id: stateLabel
-            anchors.left: playButton.right
-            anchors.leftMargin: Style.space(6)
-            anchors.right: monoButton.left
-            anchors.rightMargin: Style.space(8)
-            anchors.verticalCenter: parent.verticalCenter
-            textFormat: Text.PlainText
-            text: !root.service ? "starting"
-              : root.service.error !== "" ? root.service.error
-              : !root.service.hasPlayed && !root.playing ? "or click the field · drag to shape it"
-              : (root.playing ? "playing" : "paused") + (root.service.mono ? " · mono" : "")
-            color: root.service && root.service.error !== "" ? Commons.Color.urgent
-              : root.service && !root.service.hasPlayed && !root.playing ? root.dim
-              : Commons.Color.popups.text
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.body
-            elide: Text.ElideRight
-          }
-
-          PanelActionButton {
-            id: monoButton
-            anchors.right: fullButton.left
-            anchors.rightMargin: Style.space(2)
-            anchors.verticalCenter: parent.verticalCenter
-            iconText: "\udb80\udecb"  // headphones
-            tooltipText: root.service && root.service.mono ? "Mono is on · m" : "Mono · m"
-            foreground: root.service && root.service.mono ? Commons.Color.accent : root.dim
-            hoverColor: root.service && root.service.mono ? Commons.Color.accent : Commons.Color.popups.text
-            fontFamily: root.fontFamily
-            enabled: !!root.service
-            onClicked: root.service.setMono(!root.service.mono, true)
-          }
-
-          PanelActionButton {
-            id: fullButton
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            iconText: "\udb80\ude93"  // fullscreen
-            tooltipText: "Full screen · f"
-            foreground: root.dim
-            hoverColor: Commons.Color.popups.text
-            fontFamily: root.fontFamily
-            enabled: !!root.service
-            onClicked: {
-              root.close()
-              root.service.toggleImmersive()
-            }
-          }
-        }
-
-        NoiseSlider {
-          width: parent.width
+          service: root.service
           bar: root.bar
-          title: "Volume"
-          minimum: 0.01
-          value: root.service ? root.service.volume : 0.6
-          valueText: function(v) { return Math.round(v * 100) + "%" }
           fontFamily: root.fontFamily
-          onMoved: function(v) { if (root.service) root.service.setVolume(v) }
-        }
-
-        NoiseSlider {
-          width: parent.width
-          bar: root.bar
-          title: "Tone"
-          minimum: 0
-          value: root.service ? root.service.brightness : 0.1
-          valueText: function(v) { return root.describe(v) }
-          fontFamily: root.fontFamily
-          onMoved: function(v) { if (root.service) root.service.setBrightness(v) }
+          onFullScreenRequested: {
+            root.close()
+            root.service.toggleImmersive()
+          }
         }
       }
     }

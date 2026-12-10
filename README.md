@@ -35,6 +35,7 @@ To remove it: `omarchy plugin remove martiano.noiiise`.
 | | scroll | the same: vertical, horizontal (or Shift) |
 | Panel | buttons | play or pause, mono, full screen |
 | | sliders | volume, tone (deep to bright), as in Omarchy's audio panel |
+| Full screen | move the pointer | the panel's controls, at the bottom until it rests |
 | Keys | `Space` `Enter` | play or pause |
 | | `↑` `↓` `k` `j` | volume (`Shift` for finer steps) |
 | | `←` `→` `h` `l` | deeper, brighter |
