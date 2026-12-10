@@ -4,8 +4,8 @@ import qs.Commons as Commons
 
 import "Playback.js" as Playback
 
-// The Noiiise field: clouds of sand with depth that the noise moves, drawn in
-// the theme's colors. Click anywhere to play or pause. Drag up or down for
+// The Noiiise field: clouds of sand with depth that the noise moves, in the
+// app's own colors whatever the theme. Click anywhere to play or pause. Drag up or down for
 // volume, right or left for brighter or deeper noise; a drag follows its
 // dominant direction and turns when you deliberately turn. Scroll does the
 // same: vertical for volume, horizontal (or with Shift) for brightness.
@@ -25,7 +25,6 @@ Item {
   // still report themselves visible, so the surface says.
   property bool active: false
   property bool interactive: true
-  property color baseColor: Commons.Color.background
   property real radius: 0
   // Grain size in logical pixels.
   property real grainScale: 1.25
@@ -33,9 +32,6 @@ Item {
   readonly property bool playing: service ? service.playing : false
   readonly property real volume: service ? service.volume : Playback.VOLUME_DEFAULT
   readonly property real brightness: service ? service.brightness : Playback.BRIGHTNESS_DEFAULT
-  readonly property color inkColor: service ? service.foreground : Commons.Color.foreground
-  readonly property color warmColor: service ? service.warm : (Commons.Color.warning || Commons.Color.urgent)
-  readonly property color coolColor: service ? service.cool : Commons.Color.accent
   // The window's own ratio where Qt exposes it, else its screen's; never 0.
   readonly property real dpr: {
     var ratio = Window.window ? Number(Window.window.devicePixelRatio) : NaN
@@ -138,10 +134,6 @@ Item {
     property real seed: field.seed
     property vector4d touch: Qt.vector4d(field.touchPoint.x, field.touchPoint.y, field.gather, 0)
     property vector4d wave: field.wave
-    property color backgroundColor: field.baseColor
-    property color foregroundColor: field.inkColor
-    property color warmColor: field.warmColor
-    property color coolColor: field.coolColor
   }
 
   ShaderEffectSource {
@@ -170,8 +162,6 @@ Item {
     property real radius: field.radius * field.dpr
     property vector4d pulse: Qt.vector4d(field.pulseCenter.x * width * field.dpr,
                                          field.pulseCenter.y * height * field.dpr, field.pulse, 0)
-    property color backgroundColor: field.baseColor
-    property color foregroundColor: field.inkColor
   }
 
   // A fresh pattern each time the shell starts, as each launch of the app.

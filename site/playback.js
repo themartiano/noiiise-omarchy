@@ -109,40 +109,4 @@ function trackTitle(brightness) {
   return word.charAt(0).toUpperCase() + word.substring(1) + " noise"
 }
 
-// --- theme ------------------------------------------------------------------
-
-function hexChannel(hex, index) {
-  return parseInt(hex.substr(1 + index * 2, 2), 16) / 255
-}
-
-function parseHex(value) {
-  var match = /^#?([0-9a-fA-F]{6})/.exec(String(value || "").trim())
-  if (!match) return null
-  var hex = "#" + match[1]
-  return [hexChannel(hex, 0), hexChannel(hex, 1), hexChannel(hex, 2)]
-}
-
-function mixRgb(a, b, t) {
-  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
-}
-
-// colors.toml → { warm, cool } as [r, g, b]. Warm leans amber and rose (the
-// theme's yellow toward its red); cool leans steel and lavender (its blue
-// toward its magenta), as the app's field does at its two ends.
-function themeTints(colorsToml, fallbackWarm, fallbackCool) {
-  var named = {}
-  var lines = String(colorsToml || "").split("\n")
-  for (var i = 0; i < lines.length; i++) {
-    var match = /^\s*([A-Za-z0-9_-]+)\s*=\s*["']?(#[0-9A-Fa-f]{6})/.exec(lines[i])
-    if (match) named[match[1]] = parseHex(match[2])
-  }
-  var yellow = named.color3 || named.yellow
-  var red = named.color1 || named.red
-  var blue = named.color4 || named.blue
-  var magenta = named.color5 || named.magenta
-  var warm = yellow && red ? mixRgb(yellow, red, 0.35) : (yellow || red || fallbackWarm)
-  var cool = blue && magenta ? mixRgb(blue, magenta, 0.3) : (blue || magenta || fallbackCool)
-  return { warm: warm, cool: cool }
-}
-
-window.NoiiisePlayback = { VOLUME_MINIMUM, VOLUME_DEFAULT, BRIGHTNESS_DEFAULT, GRAIN_CYCLE, clampVolume, clampBrightness, create, life, isSettling, shaderGrainPhase, suspend, advance, describe, trackTitle, parseHex, mixRgb, themeTints }
+window.NoiiisePlayback = { VOLUME_MINIMUM, VOLUME_DEFAULT, BRIGHTNESS_DEFAULT, GRAIN_CYCLE, clampVolume, clampBrightness, create, life, isSettling, shaderGrainPhase, suspend, advance, describe, trackTitle }

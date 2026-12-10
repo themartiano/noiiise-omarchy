@@ -293,14 +293,6 @@ stage.addEventListener("pointerdown", wake)
 
 let themes = []
 
-function rgbOf(hex) { return P.parseHex(hex) || [0, 0, 0] }
-
-function tintsFor(t) {
-  const toml = ["color1", "color3", "color4", "color5", "red", "yellow", "blue", "magenta"]
-    .filter((k) => t[k]).map((k) => `${k} = "${t[k]}"`).join("\n")
-  return P.themeTints(toml, rgbOf(t.yellow || t.color3 || t.accent), rgbOf(t.accent || t.blue))
-}
-
 function applyTheme(t, remember) {
   const root = document.documentElement
   root.dataset.theme = t.id
@@ -315,10 +307,6 @@ function applyTheme(t, remember) {
   for (const chip of document.querySelectorAll(".theme")) {
     chip.setAttribute("aria-checked", String(chip.dataset.id === t.id))
     chip.tabIndex = chip.dataset.id === t.id ? 0 : -1
-  }
-  if (field) {
-    const tints = tintsFor(t)
-    field.setColors({ background: rgbOf(t.background), ink: rgbOf(t.foreground), warm: tints.warm, cool: tints.cool })
   }
   if (remember) store.set("theme", t.id)
 }

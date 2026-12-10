@@ -77,7 +77,6 @@ Item {
       anchors.fill: parent
       service: root.noise
       active: root.opened
-      baseColor: Commons.Color.background
       grainScale: 1.4
       onTouched: root.showStatus()
     }

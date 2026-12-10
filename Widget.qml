@@ -161,7 +161,6 @@ Panel {
           height: root.fieldHeight
           service: root.service
           active: root.opened
-          baseColor: root.service ? root.service.popupBackground : Commons.Color.popups.background
           radius: Math.max(2, Style.cornerRadius - Style.spacing.popupPadding / 2)
         }
 

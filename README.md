@@ -1,7 +1,8 @@
 # Noiiise for Omarchy
 
 Procedural noise for focus and sleep, from deep brown to bright white, with a
-field of sand that moves with it, drawn in your theme's colors. The
+field of sand that moves with it, in the app's own colors; the panel around
+it follows your theme. The
 [Noiiise iPhone app](https://apps.martiano.me/noiiise), as an Omarchy shell plugin.
 
 ![The Noiiise panel open under its mark in the Omarchy bar](preview.png)
@@ -90,12 +91,10 @@ headset buttons, `playerctl` and Omarchy's media controls reach it like any
 music player; their requests go to the shell, which decides what plays.
 
 **Field.** Two passes, as on the phone: broad clouds at half resolution, then
-grain at full resolution. The color is the app's sand (amber and rose at the
-deep end, steel and lavender at the bright end) leaning toward the theme's
-warm (yellow, red) and cool (blue, magenta) colors. Its lightness comes from
-the theme: every color is a step from the background toward the foreground,
-so the sand is light on dark themes, dark on light ones, and follows a theme
-change. Nothing is drawn while the field is closed, or paused and settled.
+grain at full resolution, in the app's own colors: amber and rose sand at the
+deep end, steel and lavender at the bright end, whatever the theme. The noise
+is brown, pink or white, not the desktop's palette; the panel and controls
+around it follow the theme. Nothing is drawn while the field is closed, or paused and settled.
 
 ## Building
 

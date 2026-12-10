@@ -24,10 +24,6 @@ CLOUD_UNIFORMS = [
     ("float", "seed"),
     ("vec4", "touch"),
     ("vec4", "wave"),
-    ("vec4", "backgroundColor"),
-    ("vec4", "foregroundColor"),
-    ("vec4", "warmColor"),
-    ("vec4", "coolColor"),
 ]
 
 GRAIN_UNIFORMS = [
@@ -39,8 +35,6 @@ GRAIN_UNIFORMS = [
     ("float", "seed"),
     ("float", "radius"),
     ("vec4", "pulse"),
-    ("vec4", "backgroundColor"),
-    ("vec4", "foregroundColor"),
 ]
 
 # `screen` is the fragment position in pixels with y down, on every target.
@@ -48,7 +42,7 @@ CLOUD_MAIN = """
 void main() {
     vec2 screen = FIELD_UV * resolution;
     vec4 c = cloudColor(screen, resolution, brightness, loudness, life, cloudTime, seed,
-                        touch, wave, backgroundColor.rgb, foregroundColor.rgb, warmColor.rgb, coolColor.rgb);
+                        touch, wave);
     FIELD_OUT = vec4(c.rgb, 1.0);
 }
 """
@@ -58,7 +52,7 @@ void main() {
     vec2 screen = FIELD_UV * resolution;
     vec3 cloudRgb = texture(clouds, FIELD_UV).rgb;
     vec3 c = grainColor(cloudRgb, screen, resolution, loudness, life, grainPhase, grainSize, seed,
-                        pulse, backgroundColor.rgb, foregroundColor.rgb);
+                        pulse);
     // Rounded corners, antialiased, so the field can fill a rounded card.
     vec2 half_ = 0.5 * resolution;
     vec2 d = abs(screen - half_) - (half_ - vec2(radius));

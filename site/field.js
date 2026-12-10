@@ -53,7 +53,6 @@ export class Field {
     this.framebuffer = gl.createFramebuffer()
     this.textureSize = [0, 0]
 
-    this.colors = { background: [0, 0, 0], ink: [1, 1, 1], warm: [1, 0.7, 0.4], cool: [0.5, 0.6, 1] }
     this.radius = 2
     this.grainScale = 1.25
     this.seed = Math.floor(Math.random() * 997) + 3.17
@@ -78,11 +77,6 @@ export class Field {
   }
 
   get animates() { return !this.reduceMotion.matches }
-
-  setColors(colors) {
-    this.colors = colors
-    this.request()
-  }
 
   // The service changed something: draw it, and keep drawing while it moves.
   update() {
@@ -176,10 +170,8 @@ export class Field {
   draw() {
     const gl = this.gl
     const s = this.host.state
-    const c = this.colors
     const life = P.life(this.clock)
     const dpr = this.dpr
-    const rgba = (v) => [v[0], v[1], v[2], 1]
     gl.bindVertexArray(this.vao)
     gl.disable(gl.BLEND)
 
@@ -197,10 +189,6 @@ export class Field {
     gl.uniform1f(u.seed, this.seed)
     gl.uniform4f(u.touch, this.touchPoint[0], this.touchPoint[1], this.gather, 0)
     gl.uniform4fv(u.wave, this.wave)
-    gl.uniform4fv(u.backgroundColor, rgba(c.background))
-    gl.uniform4fv(u.foregroundColor, rgba(c.ink))
-    gl.uniform4fv(u.warmColor, rgba(c.warm))
-    gl.uniform4fv(u.coolColor, rgba(c.cool))
     gl.drawArrays(gl.TRIANGLES, 0, 3)
 
     // Grain, at the display's own resolution.
@@ -223,8 +211,6 @@ export class Field {
     gl.uniform1f(u.radius, this.radius * dpr)
     gl.uniform4f(u.pulse, this.pulseCenter[0] * this.canvas.width, this.pulseCenter[1] * this.canvas.height,
                  this.pulse, 0)
-    gl.uniform4fv(u.backgroundColor, rgba(c.background))
-    gl.uniform4fv(u.foregroundColor, rgba(c.ink))
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 

@@ -10,8 +10,8 @@ import "Store.js" as Store
 // Noiiise, mounted once for the shell.
 //
 // Owns the one engine process (bin/noiiise-engine-<arch>), the playback state
-// every surface shows, the saved volume and brightness, the theme tints the
-// field is drawn with, and the `martiano.noiiise` IPC target. The bar builds
+// every surface shows, the saved volume and brightness, and the
+// `martiano.noiiise` IPC target. The bar builds
 // a widget per monitor; a process in there would be one engine per screen.
 //
 // Like the iPhone app, a fresh start is always paused; volume and brightness
@@ -44,17 +44,6 @@ Item {
   property string error: ""
   readonly property bool ready: engine.running && engineReady
   property bool engineReady: false
-
-  // Theme: the field steps from `background` toward `foreground`, tinted
-  // `warm` at the deep end and `cool` at the bright end.
-  readonly property color background: Commons.Color.background
-  readonly property color foreground: Commons.Color.foreground
-  readonly property color popupBackground: Qt.rgba(Commons.Color.popups.background.r,
-    Commons.Color.popups.background.g, Commons.Color.popups.background.b, 1)
-  // Older shells have no `warning` color.
-  readonly property color warningColor: Commons.Color.warning || Commons.Color.urgent
-  property color warm: warningColor
-  property color cool: Commons.Color.accent
 
   // Where the field was last touched, for the light that breathes out when
   // noise starts (normalized; the center until someone touches it).
@@ -328,31 +317,6 @@ Item {
     id: saveTimer
     interval: 800
     onTriggered: root.save()
-  }
-
-  // --- theme tints --------------------------------------------------------
-
-  FileView {
-    id: themeColors
-    path: Commons.Color.currentThemePath + "/colors.toml"
-    printErrors: false
-    onLoaded: root.applyTints(text())
-    onLoadFailed: root.applyTints("")
-  }
-
-  function applyTints(raw) {
-    var tints = Playback.themeTints(raw, null, null)
-    warm = tints.warm ? Qt.rgba(tints.warm[0], tints.warm[1], tints.warm[2], 1) : warningColor
-    cool = tints.cool ? Qt.rgba(tints.cool[0], tints.cool[1], tints.cool[2], 1) : Commons.Color.accent
-  }
-
-  // A theme switch pushes new colors through IPC rather than rewriting the
-  // file the shell already read; follow the palette and read the tints again.
-  Connections {
-    target: Commons.Color
-    function onBackgroundChanged() { themeColors.reload() }
-    function onForegroundChanged() { themeColors.reload() }
-    function onAccentChanged() { themeColors.reload() }
   }
 
   // --- IPC ----------------------------------------------------------------

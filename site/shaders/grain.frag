@@ -11,8 +11,6 @@ uniform float grainSize;
 uniform float seed;
 uniform float radius;
 uniform vec4 pulse;
-uniform vec4 backgroundColor;
-uniform vec4 foregroundColor;
 uniform sampler2D clouds;
 #define FIELD_UV vUv
 #define FIELD_OUT fragColor
@@ -22,11 +20,9 @@ uniform sampler2D clouds;
 // and the website (WebGL 2). scripts/build-shaders.py wraps this file in each
 // target's header; nothing here is target specific.
 //
-// Color comes from the app's sand, adapted to the active theme. Every color is
-// a step from the theme's background toward its "ink" (the foreground's
-// lightness with the sand's hue, leaning toward the theme's warm accents at
-// the deep end and its cool ones at the bright end), so the same math draws
-// light sand on dark themes and dark sand on light ones.
+// The colors are the app's own, whatever the theme: the noise is brown, pink
+// or white sand, not the desktop's palette. Only the UI around it follows
+// the theme.
 
 float fieldHash(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -75,45 +71,13 @@ float fieldFBM(vec2 p) {
 
 float lumaOf(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
-// The app's sand curve (its highlight color): amber and rose at the deep end,
-// steel and lavender at the bright end, warmest in between, never green.
-const float sandLuma = 0.427;
-vec3 sandHue(float b) {
-    return mix(vec3(0.56, 0.40, 0.29), vec3(0.47, 0.53, 0.57), b)
-        + sin(b * PI) * vec3(0.035, -0.09, 0.0);
-}
-
-// `c` rescaled to luma `target`, staying in gamut by giving up chroma.
-vec3 withLuma(vec3 c, float target) {
-    vec3 scaled = c * (target / max(lumaOf(c), 0.001));
-    float top = max(max(scaled.r, scaled.g), scaled.b);
-    if (top > 1.0) scaled = mix(scaled, vec3(target), (top - 1.0) / max(top - target, 0.001));
-    return scaled;
-}
-
-// The color the sand steps toward from the background: the foreground's
-// lightness carrying the sand's chroma, scaled with the theme's contrast so
-// light and dark themes get the same color strength. It may sit outside the
-// gamut; the field only ever goes part of the way there.
-vec3 sandInk(vec3 hue, vec3 background, vec3 foreground) {
-    float bg = lumaOf(background);
-    float fg = lumaOf(foreground);
-    // A theme whose foreground is about as light as its background still
-    // gets sand: it steps away from the background, lighter on dark ones.
-    if (abs(fg - bg) < 0.25) fg = bg + (bg < 0.5 ? 0.25 : -0.25);
-    float contrast = abs(fg - bg);
-    vec3 chroma = hue - vec3(lumaOf(hue));
-    return vec3(fg) + chroma * (contrast / sandLuma) * 1.15;
-}
-
 // `screen` in pixels, y down. Returns the cloud color and its depth (0 a far
 // gap, 1 a dense bank close to the glass).
 //
 // touch: xy pointer in pixels, z how long it has gathered (0...1).
 // wave:  xy origin in pixels, z age in seconds, w strength (0 = none).
 vec4 cloudColor(vec2 screen, vec2 resolution, float b, float loud, float life,
-                float cloudTime, float seed, vec4 touch, vec4 wave,
-                vec3 background, vec3 foreground, vec3 warm, vec3 cool) {
+                float cloudTime, float seed, vec4 touch, vec4 wave) {
     float shortSide = max(1.0, min(resolution.x, resolution.y));
 
     // A held pointer draws the sand in toward it; a released one sends a
@@ -158,63 +122,68 @@ vec4 cloudColor(vec2 screen, vec2 resolution, float b, float loud, float life,
     float patchiness = smoothstep(0.34 + cover, 0.74 + cover, warp.x * 0.45 + cloud * 0.65);
     float mist = fieldNoise(p * 0.8 + warp + vec2(3.7, t * 0.12));
 
-    // The app's sand, its hue nudged toward the theme's own warm and cool
-    // accents. Only its hue and chroma are kept: its lightness comes from the
-    // theme, so the sand is light on dark themes and dark on light ones.
-    vec3 hue = mix(sandHue(b), withLuma(mix(warm, cool, b), sandLuma), 0.4);
-    // A broad drift leans parts of the field warmer or cooler.
-    float tone = smoothstep(-0.22, 0.22, warp.y - warp.x) * 2.0 - 1.0;
-    vec3 lean = withLuma(tone > 0.0 ? warm : cool, sandLuma);
-    hue = mix(hue, mix(hue, lean, 0.5), abs(tone) * 0.35);
-    vec3 ink = sandInk(hue, background, foreground);
-    vec3 shadow = (ink - background) * 0.02;
-    vec3 middle = (ink - background) * 0.28;
-    vec3 highlight = (ink - background) * 0.72;
+    // A continuous chromatic curve of the same coordinate that controls the
+    // spectral exponent. No color modes, palette weights, or blend regions.
+    float warmth = sin(b * PI);
+    vec3 shadow = mix(vec3(0.060, 0.048, 0.041), vec3(0.038, 0.048, 0.058), b)
+                + warmth * vec3(0.010, -0.014, 0.0);
+    vec3 middle = mix(vec3(0.30, 0.245, 0.205), vec3(0.24, 0.28, 0.31), b)
+                + warmth * vec3(0.04, -0.035, 0.005);
+    vec3 highlight = mix(vec3(0.56, 0.40, 0.29), vec3(0.47, 0.53, 0.57), b)
+                   + warmth * vec3(0.035, -0.09, 0.0);
 
-    // Everything below is a step from the background, so it works on light
-    // and dark themes alike.
-    vec3 step3 = mix(shadow, middle, clamp(haze * 1.15 + mist * 0.16, 0.0, 1.0));
-    step3 = mix(step3, highlight, patchiness * patchiness * (0.38 + loud * 0.25) * mix(0.55, 1.0, life));
-    // Volume is light: dim embers at the quiet end, a full field at the top.
-    step3 *= (0.875 + mist * 0.28) * (0.5 + loud * (0.9 - 0.12 * loud));
-    step3 *= 1.0 + relief * (0.75 + loud * 0.6) * mix(0.6, 1.0, life);
-    step3 += highlight * sheen * haze * (0.05 + loud * 0.14) * life;
-    step3 += highlight * crest * 0.35 * depth;
-    // Louder sand is more saturated, as in the app.
-    step3 = mix(vec3(lumaOf(step3)), step3, 0.8 + loud * 0.42 + haze * 0.07);
-    // Paused, the field lies still and spent: ashen, dim and flat, but still sand.
+    vec3 color = mix(shadow, middle, clamp(haze * 1.15 + mist * 0.16, 0.0, 1.0));
+    color = mix(color, highlight, patchiness * patchiness * (0.38 + loud * 0.25) * mix(0.55, 1.0, life));
+    // Volume is light: dim embers at the quiet end, a bright field at the top.
+    color *= (0.875 + mist * 0.28) * (0.5 + loud * (0.9 - 0.12 * loud));
+    // Depth: lit slopes rise, far slopes fall back, and dense crests catch a
+    // little sheen. Flat regions keep their exact base color.
+    color *= 1.0 + relief * (0.6 + loud * 0.57) * mix(0.6, 1.0, life);
+    color += highlight * sheen * haze * (0.05 + loud * 0.14) * life;
+    // A released pointer's ring lights the crest it raises.
+    color += highlight * crest * 0.35 * depth;
+    // Broad tonal drift: the same palette leans warmer or cooler across the
+    // field, like light through uneven haze. Warm/cool only, never toward
+    // green: amber and rose at the deep end, steel and lavender at the bright end.
+    float tone = smoothstep(-0.22, 0.22, warp.y - warp.x) * 2.0 - 1.0;
+    vec3 warm = mix(vec3(1.05, 0.98, 0.89), vec3(1.03, 1.0, 0.96), b);
+    vec3 cool = mix(vec3(1.0, 0.94, 0.99), vec3(0.96, 0.98, 1.06), b);
+    color *= mix(vec3(1.0), tone > 0.0 ? warm : cool, abs(tone));
+    color = max(mix(vec3(lumaOf(color)), color, 0.8 + loud * 0.42 + haze * 0.07), 0.0);
+    // Paused, the field lies still and spent: ashen, dim and flat. Playing
+    // brings its color, light and depth back.
     float spent = 1.0 - life;
-    step3 = mix(step3, vec3(lumaOf(step3)), spent * 0.5) * (1.0 - spent * 0.3);
+    vec3 ash = lumaOf(color) * vec3(0.97, 0.985, 1.03);
+    color = mix(color, ash, spent * 0.72);
+    color = mix(color, vec3(0.105, 0.10, 0.098), spent * 0.16) * (1.0 - spent * 0.3);
 
     vec2 uv = screen / max(resolution, vec2(1.0));
-    float vignette = 1.0 - 0.3 * smoothstep(0.18, 0.8, length((uv - 0.5) * vec2(0.9, 1.0)));
-    return vec4(background + step3 * vignette, depth);
+    float vignette = 1.0 - 0.25 * smoothstep(0.18, 0.8, length((uv - 0.5) * vec2(0.9, 1.0)));
+    return vec4(color * vignette, depth);
 }
 
 // Adds the grain to a cloud color. `screen` in pixels; `grainSize` in pixels.
 // pulse: xy center in pixels, z strength (-1...1): light breathing out on play.
 vec3 grainColor(vec3 color, vec2 screen, vec2 resolution, float loud, float life,
-                float grainPhase, float grainSize, float seed, vec4 pulse,
-                vec3 background, vec3 foreground) {
+                float grainPhase, float grainSize, float seed, vec4 pulse) {
     vec2 seedOffset = vec2(seed, seed * 0.6180339);
     float grain = animatedGrain(screen / max(grainSize, 0.5) - 0.5 + seedOffset, grainPhase);
     float coarse = animatedGrain(screen / max(grainSize, 0.5) * 0.58 - 0.5 + seedOffset, grainPhase + 0.37);
 
-    vec3 ink = foreground - background;
-    vec3 step3 = color - background;
-    float inkLuma = lumaOf(ink);
-    float level = abs(inkLuma) > 0.02 ? clamp(lumaOf(step3) / inkLuma, 0.0, 1.0) : 0.5;
-    // Strongest in the midtones, velvety in deep shadow.
-    float response = 0.45 + 2.6 * level * clamp(1.1 - level, 0.0, 1.0);
+    // Film-like weighting: strongest in the midtones, velvety in deep shadow,
+    // with a faint warm/cool chroma.
+    float luma = lumaOf(color);
+    float response = 0.45 + 2.6 * luma * clamp(1.1 - luma, 0.0, 1.0);
     // A desktop screen is seen from further away than a phone: quieter sand.
     response *= (0.52 + 0.8 * loud) * mix(0.78, 1.0, life) * 0.6;
-    step3 *= 1.0 + (grain * 0.30 + coarse * 0.12) * response;
-    step3 += ink * (grain * 0.075 + coarse * 0.04) * response;
-    step3 += (grain - coarse) * response * 0.015 * abs(inkLuma) * vec3(1.0, -0.35, -0.9);
+    color *= 1.0 + (grain * 0.30 + coarse * 0.12) * response;
+    color += (grain * 0.075 + coarse * 0.04) * response;
+    color += (grain - coarse) * response * 0.03 * vec3(1.0, -0.35, -0.9);
 
+    // Starting playback breathes light out from the pointer; pausing dims softly.
     vec2 fromPulse = (screen - pulse.xy) / max(1.0, min(resolution.x, resolution.y));
-    step3 *= 1.0 + pulse.z * (0.08 + 0.2 * exp(-dot(fromPulse, fromPulse) * 3.0));
-    return clamp(background + step3, 0.0, 1.0);
+    color *= 1.0 + pulse.z * (0.05 + 0.13 * exp(-dot(fromPulse, fromPulse) * 3.0));
+    return clamp(color, 0.0, 1.0);
 }
 
 
@@ -222,7 +191,7 @@ void main() {
     vec2 screen = FIELD_UV * resolution;
     vec3 cloudRgb = texture(clouds, FIELD_UV).rgb;
     vec3 c = grainColor(cloudRgb, screen, resolution, loudness, life, grainPhase, grainSize, seed,
-                        pulse, backgroundColor.rgb, foregroundColor.rgb);
+                        pulse);
     // Rounded corners, antialiased, so the field can fill a rounded card.
     vec2 half_ = 0.5 * resolution;
     vec2 d = abs(screen - half_) - (half_ - vec2(radius));
