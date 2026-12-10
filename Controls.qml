@@ -3,6 +3,8 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
+import "Playback.js" as Playback
+
 // The card's controls, in Omarchy's own parts: a play button with the state
 // beside it and the mono and full screen actions at the right, then the audio
 // panel's sliders for volume and tone. Used under the panel's field and at the
@@ -33,12 +35,7 @@ Column {
   }
   readonly property var sliderBar: bar || popupColors
 
-  function describe(brightness) {
-    if (brightness < 0.2) return "deep"
-    if (brightness < 0.45) return "warm"
-    if (brightness < 0.7) return "soft"
-    return "bright"
-  }
+  function describe(brightness) { return Playback.describe(brightness) }
 
   spacing: Style.spacing.panelGap
 

@@ -6,6 +6,7 @@ import qs.Commons as Commons
 import qs.Ui
 
 import "Store.js" as Store
+import "Playback.js" as Playback
 
 // The bar mark and its panel.
 //
@@ -75,12 +76,7 @@ Panel {
     function onPanelCloseRequested() { root.close() }
   }
 
-  function describe(brightness) {
-    if (brightness < 0.2) return "deep"
-    if (brightness < 0.45) return "warm"
-    if (brightness < 0.7) return "soft"
-    return "bright"
-  }
+  function describe(brightness) { return Playback.describe(brightness) }
 
   // --- bar ----------------------------------------------------------------
 

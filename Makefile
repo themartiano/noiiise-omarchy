@@ -29,13 +29,14 @@ test:
 	tests/out/dsp_test
 	tests/constants.sh
 	@if [ "$$(uname -s)" = Linux ]; then \
-	  $(CC) $(CFLAGS) $(WARN) -o tests/out/noiiise-engine engine/noiiise-engine.c $(CORE) -lm && \
-	  tests/engine.sh tests/out/noiiise-engine; \
+	  $(CC) $(CFLAGS) $(WARN) -o tests/out/noiiise-engine engine/noiiise-engine.c engine/mpris.c $(CORE) -lm && \
+	  tests/engine.sh tests/out/noiiise-engine && \
+	  tests/mpris.sh tests/out/noiiise-engine; \
 	fi
 
 # For a machine the bundled engines don't cover: builds the one the plugin looks for.
 engine:
-	$(CC) $(CFLAGS) $(WARN) -o bin/noiiise-engine-$(ARCH) engine/noiiise-engine.c $(CORE) -lm
+	$(CC) $(CFLAGS) $(WARN) -o bin/noiiise-engine-$(ARCH) engine/noiiise-engine.c engine/mpris.c $(CORE) -lm
 
 install:
 	mkdir -p "$(PLUGIN_DIR)"

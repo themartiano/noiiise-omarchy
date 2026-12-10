@@ -16,8 +16,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
-      - name: DSP parity, constants, engine protocol (Linux)
+      - name: D-Bus, for the media player test
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y --no-install-recommends dbus-daemon dbus-bin
+      - name: DSP parity, constants, engine protocol and media player (Linux)
         run: make test
+        env:
+          NOIIISE_REQUIRE_DBUS: ${{ runner.os == 'Linux' && '1' || '' }}
 
   generated:
     # The committed engines, shaders and WebAssembly must be exactly what the

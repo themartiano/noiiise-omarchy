@@ -156,12 +156,7 @@ const fieldBox = $("fieldBox")
 const stage = $("stage")
 const mark = $("mark")
 
-function describe(b) {
-  if (b < 0.2) return "deep"
-  if (b < 0.45) return "warm"
-  if (b < 0.7) return "soft"
-  return "bright"
-}
+const describe = P.describe
 
 // The fill up to the knob is drawn from --p, as Omarchy's PanelSlider fills.
 function setSlider(input, value, minimum) {

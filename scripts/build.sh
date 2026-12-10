@@ -35,7 +35,7 @@ export SOURCE_DATE_EPOCH=1765238400
 mkdir -p bin site
 for arch in x86_64 aarch64; do
   zig cc -target "$arch-linux-musl" $CFLAGS -static -s -DNOIIISE_VERSION="\"$VERSION\"" \
-    -o "bin/noiiise-engine-$arch" engine/noiiise-engine.c core/src/noiiise.c
+    -o "bin/noiiise-engine-$arch" engine/noiiise-engine.c engine/mpris.c core/src/noiiise.c
 done
 (cd bin && sha256sum noiiise-engine-x86_64 noiiise-engine-aarch64 > SHA256SUMS)
 

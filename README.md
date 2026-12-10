@@ -36,6 +36,7 @@ To remove it: `omarchy plugin remove martiano.noiiise`.
 | Panel | buttons | play or pause, mono, full screen |
 | | sliders | volume, tone (deep to bright), as in Omarchy's audio panel |
 | Full screen | move the pointer | the panel's controls, at the bottom until it rests |
+| Media keys | play/pause, headset buttons | play or pause, like a music player (MPRIS: `playerctl -p noiiise`) |
 | Keys | `Space` `Enter` | play or pause |
 | | `↑` `↓` `k` `j` | volume (`Shift` for finer steps) |
 | | `←` `→` `h` `l` | deeper, brighter |
@@ -81,6 +82,12 @@ per line (`play`, `pause`, `volume 0.6`, `brightness 0.1`, `mono 1`); the
 engine answers with JSON events. It renders 48 kHz stereo and feeds `pw-cat`,
 which it opens on play and closes once a pause has faded to silence, so
 nothing holds the audio device while paused.
+
+**Media keys.** The engine is also an MPRIS player on the session bus
+(`org.mpris.MediaPlayer2.noiiise`, track name "Deep noise" and so on), through
+a small D-Bus client of its own, so the binary stays static. Media keys,
+headset buttons, `playerctl` and Omarchy's media controls reach it like any
+music player; their requests go to the shell, which decides what plays.
 
 **Field.** Two passes, as on the phone: broad clouds at half resolution, then
 grain at full resolution. The color is the app's sand (amber and rose at the

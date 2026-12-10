@@ -4,13 +4,21 @@
  * The Omarchy shell starts one engine and talks to it over stdin, one command
  * per line:
  *
- *   play | pause | brightness <0..1> | volume <0.01..1> | mono <0|1> | quit
+ *   play | pause | brightness <0..1> | volume <0.01..1> | mono <0|1>
+ *   | title <text> | quit
  *
  * and reads one JSON event per line from stdout:
  *
  *   {"event":"ready","version":"…"}
  *   {"event":"stream","open":true|false}
  *   {"event":"error","message":"…"}
+ *   {"event":"remote","action":"play|pause|toggle|raise"}
+ *   {"event":"remote","action":"volume","value":0.5}
+ *
+ * With --mpris it is also a media player on the session bus (see mpris.c):
+ * media keys, headset buttons and playerctl arrive as "remote" events for the
+ * shell to act on, and the player shows the state the shell last sent, with
+ * `title` as the track's name.
  *
  * While noise plays (and while a pause fades out) the engine runs `pw-cat`
  * and writes float stereo PCM into its stdin through a small pipe, so a
@@ -21,11 +29,13 @@
  * Options, for tests and tinkering:
  *   --target <node>   pass to pw-cat --target (e.g. a null sink)
  *   --stdout          write PCM to stdout and events to stderr, no pw-cat
+ *   --mpris           be a media player on the session bus
  *   --seconds <n>     with --stdout: render n seconds, then exit
  *   --play --brightness <x> --volume <x>   initial state
  */
 #define _GNU_SOURCE
 #include "noiiise.h"
+#include "mpris.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -62,7 +72,9 @@ static struct {
     const char *target;
     bool to_stdout;
     double seconds;
-} state = {NZ_BRIGHTNESS_DEFAULT, NZ_VOLUME_DEFAULT, false, false, NULL, false, 0};
+    bool mpris;
+    char title[128];
+} state = {NZ_BRIGHTNESS_DEFAULT, NZ_VOLUME_DEFAULT, false, false, NULL, false, 0, false, "Noise"};
 
 static struct {
     pid_t pid;
@@ -95,7 +107,21 @@ static void emit_error(const char *message) {
     emit(line);
 }
 
-static void apply_targets(void) { nz_dsp_set_targets(&dsp, state.brightness, state.volume, state.playing); }
+static void apply_targets(void) {
+    nz_dsp_set_targets(&dsp, state.brightness, state.volume, state.playing);
+    mpris_publish(state.playing, state.volume, state.title);
+}
+
+void mpris_request(const char *action, double value) {
+    char line[128];
+    if (strcmp(action, "volume") == 0) {
+        snprintf(line, sizeof line, "{\"event\":\"remote\",\"action\":\"volume\",\"value\":%.4f}",
+                 nz_volume_clamp(value));
+    } else {
+        snprintf(line, sizeof line, "{\"event\":\"remote\",\"action\":\"%s\"}", action);
+    }
+    emit(line);
+}
 
 static double now_seconds(void) {
     struct timespec t;
@@ -289,6 +315,8 @@ static bool handle_command(char *line) {
                && (value == 0 || value == 1)) {
         state.mono = value == 1;
         nz_dsp_set_mono(&dsp, state.mono);
+    } else if (strcmp(line, "title") == 0 && argument) {
+        snprintf(state.title, sizeof state.title, "%s", argument);
     } else if (strcmp(line, "quit") == 0) {
         return false;
     } else if (line[0]) {
@@ -327,6 +355,7 @@ int main(int argc, char **argv) {
         double value;
         if (strcmp(argv[i], "--target") == 0 && i + 1 < argc) state.target = argv[++i];
         else if (strcmp(argv[i], "--stdout") == 0) state.to_stdout = true;
+        else if (strcmp(argv[i], "--mpris") == 0) state.mpris = true;
         else if (strcmp(argv[i], "--play") == 0) state.playing = true;
         else if (strcmp(argv[i], "--seconds") == 0 && i + 1 < argc && parse_unit(argv[i + 1], &value)
                  && value >= 0 && value <= 86400.0 * 365) { state.seconds = value; i++; }
@@ -334,7 +363,7 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--volume") == 0 && i + 1 < argc && parse_unit(argv[i + 1], &value)) { state.volume = value; i++; }
         else if (strcmp(argv[i], "--version") == 0) { puts(NOIIISE_VERSION); return 0; }
         else {
-            fprintf(stderr, "usage: noiiise-engine [--target NODE] [--stdout [--seconds N]] [--play] [--brightness X] [--volume X]\n");
+            fprintf(stderr, "usage: noiiise-engine [--target NODE] [--mpris] [--stdout [--seconds N]] [--play] [--brightness X] [--volume X]\n");
             return 2;
         }
     }
@@ -372,6 +401,7 @@ int main(int argc, char **argv) {
     char ready[128];
     snprintf(ready, sizeof ready, "{\"event\":\"ready\",\"version\":\"%s\"}", NOIIISE_VERSION);
     emit(ready);
+    if (state.mpris && mpris_open()) apply_targets();
 
     char line[256];
     size_t line_length = 0;
@@ -401,9 +431,9 @@ int main(int argc, char **argv) {
         }
         if (!input_open && !wants_stream() && stream.fd < 0) break;
 
-        struct pollfd fds[2];
+        struct pollfd fds[3];
         int count = 0;
-        int input_index = -1, stream_index = -1;
+        int input_index = -1, stream_index = -1, bus_index = -1;
         if (input_open) {
             fds[count] = (struct pollfd){.fd = STDIN_FILENO, .events = POLLIN};
             input_index = count++;
@@ -411,6 +441,10 @@ int main(int argc, char **argv) {
         if (stream.fd >= 0) {
             fds[count] = (struct pollfd){.fd = stream.fd, .events = POLLOUT};
             stream_index = count++;
+        }
+        if (mpris_fd() >= 0 && input_open) {
+            fds[count] = (struct pollfd){.fd = mpris_fd(), .events = POLLIN | (mpris_wants_write() ? POLLOUT : 0)};
+            bus_index = count++;
         }
         double wait = -1;
         if (stream.fd < 0 && wants_stream()) wait = fmax(0, retry_at - now_seconds());
@@ -457,6 +491,12 @@ int main(int argc, char **argv) {
                     apply_targets();
                 }
             }
+        }
+
+        if (bus_index >= 0 && fds[bus_index].revents) {
+            short revents = fds[bus_index].revents;
+            /* A bus that goes away leaves the player gone, the noise playing. */
+            mpris_service(revents & (POLLIN | POLLHUP | POLLERR), revents & POLLOUT);
         }
 
         if (stream_index >= 0 && stream.fd >= 0 && (fds[stream_index].revents & (POLLOUT | POLLERR | POLLHUP))) {

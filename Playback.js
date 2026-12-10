@@ -91,6 +91,24 @@ function advance(clock, delta, playing, animates, brightness, volume) {
   if (!playing && !isSettling(clock)) suspend(clock, false)
 }
 
+// --- words --------------------------------------------------------------------
+
+// Where the tone sits, in one word: the panel, the website and the media
+// player's track name all say it the same way.
+function describe(brightness) {
+  var b = clampBrightness(brightness)
+  if (b < 0.2) return "deep"
+  if (b < 0.45) return "warm"
+  if (b < 0.7) return "soft"
+  return "bright"
+}
+
+// The media player's track name: "Deep noise".
+function trackTitle(brightness) {
+  var word = describe(brightness)
+  return word.charAt(0).toUpperCase() + word.substring(1) + " noise"
+}
+
 // --- theme ------------------------------------------------------------------
 
 function hexChannel(hex, index) {

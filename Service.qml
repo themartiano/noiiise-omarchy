@@ -157,7 +157,12 @@ Item {
     if (engine.running) engine.write(line + "\n")
   }
 
+  // The media player's track name follows the tone.
+  readonly property string trackTitle: Playback.trackTitle(brightness)
+  onTrackTitleChanged: send("title " + trackTitle)
+
   function sendAll() {
+    send("title " + trackTitle)
     send("volume " + volume.toFixed(5))
     send("brightness " + brightness.toFixed(5))
     send("mono " + (mono ? 1 : 0))
@@ -189,7 +194,8 @@ Item {
 
   Process {
     id: engine
-    command: root.enginePath !== "" ? [root.enginePath] : []
+    // --mpris: a media player on the session bus, for media keys and the like.
+    command: root.enginePath !== "" ? [root.enginePath, "--mpris"] : []
     stdinEnabled: true
 
     stdout: SplitParser {
@@ -260,6 +266,13 @@ Item {
       playing = false
     } else if (event.event === "stream" && event.open) {
       error = ""
+    } else if (event.event === "remote") {
+      // Media keys, headset buttons, playerctl, Omarchy's media controls.
+      if (event.action === "play") play()
+      else if (event.action === "pause") pause()
+      else if (event.action === "toggle") toggle()
+      else if (event.action === "raise") openPanel()
+      else if (event.action === "volume" && typeof event.value === "number") setVolume(event.value)
     }
   }
 
