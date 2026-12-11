@@ -5,7 +5,7 @@ field of sand that moves with it, in the app's own colors; the panel around
 it follows your theme. The
 [Noiiise iPhone app](https://apps.martiano.me/noiiise), as an Omarchy shell plugin.
 
-![The Noiiise panel open under its mark in the Omarchy bar](preview.png)
+![The Noiiise panel open under its mark in the Omarchy bar, noise playing](preview.png)
 
 ## Install
 
