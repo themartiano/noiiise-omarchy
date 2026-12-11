@@ -60,6 +60,7 @@
 #define PIPE_BYTES 8192         /* ~21 ms of stereo float */
 #define TAIL_BLOCKS 10          /* silence written after a fade ends */
 #define RESTART_LIMIT 5
+#define RESTART_RESET_SECONDS 30.0
 #define STOP_SECONDS 0.5        /* longest fade out before leaving */
 
 static nz_dsp dsp;
@@ -80,12 +81,13 @@ static struct {
     pid_t pid;
     int fd;
     int tail;             /* silent blocks still to write before closing */
-    int restarts;
+    int restarts;         /* failures in a row; a stream that played a while clears them */
+    long frames_written;  /* audio pw-cat has taken since it started */
     struct timespec retry_at;
     float buffer[BLOCK * 2];
     size_t pending;       /* bytes of buffer not yet written */
     size_t offset;
-} stream = {-1, -1, 0, 0, {0, 0}, {0}, 0, 0};
+} stream = {-1, -1, 0, 0, 0, {0, 0}, {0}, 0, 0};
 
 static void emit(const char *json) {
     fputs(json, events);
@@ -240,6 +242,7 @@ static bool open_stream(void) {
     stream.pending = 0;
     stream.offset = 0;
     stream.tail = 0;
+    stream.frames_written = 0;
     emit("{\"event\":\"stream\",\"open\":true}");
     return true;
 }
@@ -278,6 +281,7 @@ static bool pump(void) {
         }
         stream.offset += (size_t)wrote;
         stream.pending -= (size_t)wrote;
+        if (stream.pending == 0) stream.frames_written += BLOCK;
     }
     return true;
 }
@@ -512,7 +516,10 @@ int main(int argc, char **argv) {
 
         if (stream_index >= 0 && stream.fd >= 0 && (fds[stream_index].revents & (POLLOUT | POLLERR | POLLHUP))) {
             if (!pump()) {
-                /* pw-cat died (PipeWire restarted, device vanished). */
+                /* pw-cat died (PipeWire restarted, device vanished). Only
+                 * failures in a row count, so a night of noise survives any
+                 * number of device changes and resumes that are not back to back. */
+                if (stream.frames_written > (long)(RESTART_RESET_SECONDS * RATE)) stream.restarts = 0;
                 close_stream(true);
                 if (state.playing && ++stream.restarts <= RESTART_LIMIT) {
                     retry_at = now_seconds() + 0.5 * stream.restarts;
