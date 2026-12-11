@@ -58,8 +58,8 @@ float animatedGrain(vec2 position, float phase) {
 // The clouds' noise repeats every cloudPeriod cells (far wider than any
 // screen), so where the clouds have drifted to can be wrapped into that
 // period: hours in, the shader still works with small, exact numbers.
-// Must match CLOUD_PERIOD in Playback.js.
-const float cloudPeriod = 256.0;
+// Must match CLOUD_PERIOD in Playback.js and cloudPeriod in the app.
+const float cloudPeriod = 1024.0;
 
 float cloudNoise(vec2 p) {
     vec2 i = floor(p);
@@ -75,17 +75,19 @@ float cloudNoise(vec2 p) {
 // Four octaves, each turned and scaled from the last. Where the clouds are
 // (the seed and their drift) comes as one offset per octave, worked out on
 // the CPU in double precision and wrapped (Playback.cloudOffsets):
-// octaves01 holds octaves 0 and 1, octaves23 octaves 2 and 3.
-float cloudFBM(vec2 p, vec4 octaves01, vec4 octaves23) {
+// octaves01 holds octaves 0 and 1, octaves23 octaves 2 and 3. `persistence`
+// is how much each finer octave keeps: higher shows more detail.
+float cloudFBM(vec2 p, vec4 octaves01, vec4 octaves23, float persistence) {
     const mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
+    float w1 = persistence, w2 = w1 * persistence, w3 = w2 * persistence;
     float value = cloudNoise(p + octaves01.xy);
     p = turn * p * 2.03 + 5.7;
-    value += 0.41 * cloudNoise(p + octaves01.zw);
+    value += w1 * cloudNoise(p + octaves01.zw);
     p = turn * p * 2.03 + 5.7;
-    value += 0.1681 * cloudNoise(p + octaves23.xy);
+    value += w2 * cloudNoise(p + octaves23.xy);
     p = turn * p * 2.03 + 5.7;
-    value += 0.068921 * cloudNoise(p + octaves23.zw);
-    return value / 1.647021;
+    value += w3 * cloudNoise(p + octaves23.zw);
+    return value / (1.0 + w1 + w2 + w3);
 }
 
 float lumaOf(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -125,12 +127,15 @@ vec4 cloudColor(vec2 screen, vec2 resolution, float b, float loud, float life,
     vec2 p = centered * scale;
 
     // Two layers drifting against each other warp a third that flows.
-    vec2 warp = vec2(cloudFBM(p, warpA01, warpA23), cloudFBM(p, warpB01, warpB23));
+    vec2 warp = vec2(cloudFBM(p, warpA01, warpA23, 0.41), cloudFBM(p, warpB01, warpB23, 0.41));
     vec2 q = p * 1.55 + warp * (1.86 + loud * 0.36);
-    float cloud = cloudFBM(q, flow01, flow23);
+    // The clouds themselves keep a little more fine detail than the warp
+    // that shapes them, so their edges and relief read finer.
+    const float detail = 0.47;
+    float cloud = cloudFBM(q, flow01, flow23, detail);
     const float e = 0.11;
-    vec2 slope = vec2(cloudFBM(q + vec2(e, 0.0), flow01, flow23) - cloud,
-                      cloudFBM(q + vec2(0.0, e), flow01, flow23) - cloud) / e;
+    vec2 slope = vec2(cloudFBM(q + vec2(e, 0.0), flow01, flow23, detail) - cloud,
+                      cloudFBM(q + vec2(0.0, e), flow01, flow23, detail) - cloud) / e;
     float depth = smoothstep(0.20, 0.75, cloud);
     cloud += crest * 0.10 + touch.z * 0.05 * exp(-touchDistance * touchDistance / (2.0 * 50.0 * 50.0));
 
@@ -146,15 +151,15 @@ vec4 cloudColor(vec2 screen, vec2 resolution, float b, float loud, float life,
     // A continuous chromatic curve of the same coordinate that controls the
     // spectral exponent. No color modes, palette weights, or blend regions.
     float warmth = sin(b * PI);
-    vec3 shadow = mix(vec3(0.060, 0.048, 0.041), vec3(0.038, 0.048, 0.058), b)
-                + warmth * vec3(0.010, -0.014, 0.0);
-    vec3 middle = mix(vec3(0.30, 0.245, 0.205), vec3(0.24, 0.28, 0.31), b)
-                + warmth * vec3(0.04, -0.035, 0.005);
-    vec3 highlight = mix(vec3(0.56, 0.40, 0.29), vec3(0.47, 0.53, 0.57), b)
-                   + warmth * vec3(0.035, -0.09, 0.0);
+    vec3 shadow = mix(vec3(0.062, 0.0475, 0.0395), vec3(0.038, 0.048, 0.059), b)
+                + warmth * vec3(0.0115, -0.0155, 0.001);
+    vec3 middle = mix(vec3(0.31, 0.2425, 0.1975), vec3(0.24, 0.28, 0.315), b)
+                + warmth * vec3(0.0475, -0.04, 0.0085);
+    vec3 highlight = mix(vec3(0.58, 0.40, 0.28), vec3(0.47, 0.53, 0.575), b)
+                   + warmth * vec3(0.0425, -0.10, 0.005);
 
     vec3 color = mix(shadow, middle, clamp(haze * 1.15 + mist * 0.16, 0.0, 1.0));
-    color = mix(color, highlight, patchiness * patchiness * (0.38 + loud * 0.25) * mix(0.55, 1.0, life));
+    color = mix(color, highlight, patchiness * patchiness * (0.40 + loud * 0.24) * mix(0.55, 1.0, life));
     // Volume is light: dim embers at the quiet end, a bright field at the top.
     color *= (0.875 + mist * 0.28) * (0.5 + loud * (0.9 - 0.12 * loud));
     // Depth: lit slopes rise, far slopes fall back, and dense crests catch a
@@ -170,7 +175,7 @@ vec4 cloudColor(vec2 screen, vec2 resolution, float b, float loud, float life,
     vec3 warm = mix(vec3(1.05, 0.98, 0.89), vec3(1.03, 1.0, 0.96), b);
     vec3 cool = mix(vec3(1.0, 0.94, 0.99), vec3(0.96, 0.98, 1.06), b);
     color *= mix(vec3(1.0), tone > 0.0 ? warm : cool, abs(tone));
-    color = max(mix(vec3(lumaOf(color)), color, 0.8 + loud * 0.42 + haze * 0.07), 0.0);
+    color = max(mix(vec3(lumaOf(color)), color, 0.86 + loud * 0.40 + haze * 0.07), 0.0);
     // Paused, the field lies still and spent: ashen, dim and flat. Playing
     // brings its color, light and depth back.
     float spent = 1.0 - life;

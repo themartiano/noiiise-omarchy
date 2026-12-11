@@ -1,6 +1,6 @@
 .pragma library
 // The field's clocks and the shared control math, ported from the iOS app's
-// NoiseFieldPlayback.swift and NoiseVolume.swift. Used by the Omarchy plugin
+// NoiseFieldPlayback.swift and NoiseVolume.swift (without its first-open guide). Used by the Omarchy plugin
 // and, with the pragma line stripped, by the website (site/playback.js is
 // generated from this file by scripts/build-site.py).
 //
@@ -8,7 +8,8 @@
 // restless the grains inside them are. Both follow the noise, the grains much
 // more steeply, so deep noise is slow clouds of quiet grains and bright noise
 // lively clouds of busy ones. Both ease to rest on pause, and `life` follows:
-// paused, the field lies spent (ashen, dim and flat).
+// paused, the sand drifts on slowly at `pausedPace` while the field lies
+// spent (ashen, dim and flat).
 
 // Mirrors core/include/noiiise.h; tests/constants.sh checks they agree.
 var VOLUME_MINIMUM = 0.01
@@ -46,6 +47,28 @@ function isSettling(clock) {
   return clock.speed > 0.0001 || clock.grainRate > 0.001 || clock.lifePosition !== clock.lifeTarget
 }
 
+// Coming alive or dying down, which wants smooth frames.
+function isWaking(clock) {
+  return clock.lifePosition !== clock.lifeTarget
+}
+
+// Overall pace of the sand, clouds and grain alike, in every state: raised
+// most at the deep end, where the sand is slowest.
+function pace(brightness) {
+  return 1.5 * (1.25 - 0.15 * clampBrightness(brightness))
+}
+
+// The paused drift is raised further at the deep end, where it would
+// otherwise look still.
+function pausedBoost(brightness) {
+  return 1.6 - 0.6 * clampBrightness(brightness)
+}
+
+// Share of the playing pace the paused sand drifts at: livelier on opening,
+// before anything has played, and slower once paused after playing.
+var OPENING_PACE = 0.3
+var PAUSED_PACE = 0.12
+
 // Grain phase wrapped so float shaders stay exact in long sessions.
 function shaderGrainPhase(clock) {
   return clock.grainPhase % GRAIN_CYCLE
@@ -57,7 +80,7 @@ function shaderGrainPhase(clock) {
 // stays as fine after a night as in its first minute (float precision would
 // otherwise coarsen it after some hours). The layers mirror cloudColor in
 // shaders/field.glsl: octave n of a layer is turned and scaled n times.
-var CLOUD_PERIOD = 256  // cloudPeriod in shaders/field.glsl
+var CLOUD_PERIOD = 1024  // cloudPeriod in shaders/field.glsl
 
 function wrapCloud(value) {
   var wrapped = value % CLOUD_PERIOD
@@ -101,21 +124,26 @@ function suspend(clock, playing) {
 }
 
 // `animates` is false with reduced motion: the clocks stay still, and the
-// field still shows whether noise is playing.
-function advance(clock, delta, playing, animates, brightness, volume) {
+// field still shows whether noise is playing. `pausedPace` is what the paused
+// sand drifts at (OPENING_PACE, PAUSED_PACE, or 0 to rest it completely).
+function advance(clock, delta, playing, animates, brightness, volume, pausedPace) {
   if (!animates) { suspend(clock, playing); return }
   if (!isFinite(delta) || delta <= 0) return
   var dt = Math.min(delta, 0.1)
   var level = clampVolume(volume)
   var b = clampBrightness(brightness)
-  var target = playing ? (0.22 + level * 0.22) * cloudActivity(b) : 0
+  var drift = Number(pausedPace)
+  drift = playing || !isFinite(drift) ? 0 : Math.min(Math.max(drift, 0) * pausedBoost(b), 1)
+  var share = playing ? 1 : drift
+  var target = share * pace(b) * (0.22 + level * 0.22) * cloudActivity(b)
   // Integrate rates rather than multiply elapsed time: no phase jumps.
-  var targetGrainRate = playing ? 0.55 * Math.pow(8, b) * (0.55 + level * 0.55) : 0
-  var cloudResponseTime = playing ? 0.4 : 0.07
+  var targetGrainRate = share * pace(b) * 0.55 * Math.pow(8, b) * (0.55 + level * 0.55)
+  var moving = playing || target > 0
+  var cloudResponseTime = moving ? 0.4 : 0.07
   var response = 1 - Math.exp(-dt / cloudResponseTime)
   clock.time += target * dt + (clock.speed - target) * cloudResponseTime * response
   clock.speed += (target - clock.speed) * response
-  var grainResponseTime = playing ? 0.18 : 0.07
+  var grainResponseTime = moving ? 0.18 : 0.07
   var grainResponse = 1 - Math.exp(-dt / grainResponseTime)
   clock.grainPhase += targetGrainRate * dt + (clock.grainRate - targetGrainRate) * grainResponseTime * grainResponse
   clock.grainRate += (targetGrainRate - clock.grainRate) * grainResponse
@@ -124,7 +152,7 @@ function advance(clock, delta, playing, animates, brightness, volume) {
   clock.lifePosition = playing
     ? Math.min(1, clock.lifePosition + dt / WAKE_TIME)
     : Math.max(0, clock.lifePosition - dt / REST_TIME)
-  if (!playing && !isSettling(clock)) suspend(clock, false)
+  if (!playing && target === 0 && !isSettling(clock)) suspend(clock, false)
 }
 
 // --- words --------------------------------------------------------------------

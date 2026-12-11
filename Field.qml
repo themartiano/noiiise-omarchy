@@ -15,8 +15,9 @@ import "Playback.js" as Playback
 // leave only small ripples.
 //
 // Two passes, as on the phone: broad clouds at half resolution, then grain at
-// the display's full resolution (shaders/field.glsl). Nothing is drawn while
-// the field is closed, paused and settled.
+// the display's full resolution (shaders/field.glsl). Paused, the sand drifts
+// on slowly while the field is open; nothing is drawn while it is closed, or
+// with reduced motion once it has settled.
 Item {
   id: field
 
@@ -52,6 +53,7 @@ Item {
   property real grainPhase: 0
   property real life: 0
   property bool settling: false
+  property bool waking: false
 
   // Pointer state.
   property real gather: 0
@@ -61,10 +63,19 @@ Item {
   property real pulse: 0
   property point pulseCenter: Qt.point(0.5, 0.5)
 
-  // With reduced motion nothing moves, so there are no frames to run: the
-  // field only changes between its playing and paused looks (showState).
-  readonly property bool needsFrames: active && animates && width > 0 && height > 0
-    && (playing || settling || gather > 0.001 || gatherTarget > 0 || wave.w > 0 || Math.abs(pulse) > 0.001)
+  // Paused, the sand drifts on slowly, a little livelier until noise first
+  // plays in this session, as in the app. It rests with reduced motion.
+  readonly property real pausedPace: !animates ? 0
+    : service && service.playedThisSession ? Playback.PAUSED_PACE : Playback.OPENING_PACE
+
+  // Playing, coming alive or dying down, or answering the pointer: frames at
+  // the display's rate. Only the slow paused drift left: 30 a second, as on
+  // the phone. With reduced motion nothing moves, so there are no frames to
+  // run: the field only changes between its playing and paused looks (showState).
+  readonly property bool shown: active && animates && width > 0 && height > 0
+  readonly property bool smooth: shown && (playing || waking || gather > 0.001 || gatherTarget > 0
+    || wave.w > 0 || Math.abs(pulse) > 0.001)
+  readonly property bool needsFrames: smooth || (shown && (settling || pausedPace > 0))
 
   // Motion stops where it is, and the field shows the state it is in.
   function showState() {
@@ -77,10 +88,11 @@ Item {
     grainPhase = Playback.shaderGrainPhase(clock)
     life = Playback.life(clock)
     settling = Playback.isSettling(clock)
+    waking = Playback.isWaking(clock)
   }
 
   function advance(delta) {
-    Playback.advance(clock, delta, playing, animates, brightness, volume)
+    Playback.advance(clock, delta, playing, animates, brightness, volume, pausedPace)
     syncClock()
     var dt = Math.min(Math.max(delta, 0), 0.1)
     if (!animates) {
@@ -103,8 +115,17 @@ Item {
   }
 
   FrameAnimation {
+    // Time since the field last moved: the slow paused drift advances about
+    // every other display frame.
+    property real pending: 0
     running: field.needsFrames
-    onTriggered: field.advance(frameTime)
+    onRunningChanged: pending = 0
+    onTriggered: {
+      pending += frameTime
+      if (!field.smooth && pending < 1 / 31) return
+      field.advance(pending)
+      pending = 0
+    }
   }
 
   // Shown again: the field shows the state it is in rather than replaying

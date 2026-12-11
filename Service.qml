@@ -40,6 +40,10 @@ Item {
   property bool monoSaved: false
   // Once noise has played, the panel stops explaining itself.
   property bool hasPlayed: false
+  // Noise has played since the shell started: the paused sand then drifts
+  // more slowly.
+  property bool playedThisSession: false
+  onPlayingChanged: if (playing) playedThisSession = true
   property bool loaded: false
   property string error: ""
   readonly property bool ready: engine.running && engineReady

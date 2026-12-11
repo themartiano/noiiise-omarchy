@@ -96,10 +96,11 @@ deep end, steel and lavender at the bright end, whatever the theme. The noise
 is brown, pink or white, not the desktop's palette; the panel and controls
 around it follow the theme.
 
-**Long sessions.** Nothing is drawn while the field is closed, or paused and
-settled, and the full-screen field only exists while it is open: closed and
-paused, the plugin uses no CPU at all, and while playing the engine needs a
-fraction of a percent of one core. The clouds' drift is worked out on the CPU in double
+**Long sessions.** The field is drawn only while it is open: paused, its sand
+drifts on slowly, as on the phone, and nothing is drawn while it is closed
+(or, with reduced motion, once it has settled). The full-screen field only
+exists while it is open. Closed and paused, the plugin uses no CPU at all,
+and while playing the engine needs a fraction of a percent of one core. The clouds' drift is worked out on the CPU in double
 precision and handed to the shader wrapped, so the sand is as fine after a
 night as in its first minute. Audio that drops out (a device change, a
 resume) comes back; only failures in a row give up.

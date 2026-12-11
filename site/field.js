@@ -91,14 +91,26 @@ export class Field {
     this.request()
   }
 
+  // Paused, the sand drifts on slowly, a little livelier until noise first
+  // plays on this page, as in the app.
+  pausedPace() {
+    if (!this.animates) return 0
+    return this.playedOnce ? P.PAUSED_PACE : P.OPENING_PACE
+  }
+
+  // Playing, coming alive or dying down, or answering the pointer: every
+  // display frame. The slow paused drift alone: 30 a second.
+  smooth() {
+    return this.host.state.playing || P.isWaking(this.clock) || this.gather > 0.001 || this.gatherTarget > 0
+      || this.wave[3] > 0 || Math.abs(this.pulse) > 0.001
+  }
+
   needsFrames() {
-    const s = this.host.state
     if (this.host.visible && !this.host.visible()) return false
     // Without motion the field changes only when something does; update()
     // draws that.
     if (!this.animates) return false
-    return s.playing || P.isSettling(this.clock) || this.gather > 0.001 || this.gatherTarget > 0
-      || this.wave[3] > 0 || Math.abs(this.pulse) > 0.001
+    return this.smooth() || P.isSettling(this.clock) || this.pausedPace() > 0
   }
 
   request() {
@@ -109,6 +121,10 @@ export class Field {
 
   frame(now) {
     this.frameRequested = false
+    if (this.lastFrame && now - this.lastFrame < 30 && !this.smooth()) {
+      this.request()
+      return
+    }
     const delta = this.lastFrame ? (now - this.lastFrame) / 1000 : 0
     this.lastFrame = now
     this.advance(delta)
@@ -119,7 +135,8 @@ export class Field {
 
   advance(delta) {
     const s = this.host.state
-    P.advance(this.clock, delta, s.playing, this.animates, s.brightness, s.volume)
+    if (s.playing) this.playedOnce = true
+    P.advance(this.clock, delta, s.playing, this.animates, s.brightness, s.volume, this.pausedPace())
     const dt = Math.min(Math.max(delta, 0), 0.1)
     if (!this.animates) {
       this.gather = 0
