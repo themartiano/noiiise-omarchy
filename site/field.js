@@ -56,8 +56,6 @@ export class Field {
     this.radius = 2
     this.grainScale = 1.25
     this.seed = Math.floor(Math.random() * 997) + 3.17
-    this.reduceMotion = matchMedia("(prefers-reduced-motion: reduce)")
-    this.reduceMotion.addEventListener("change", () => this.update())
 
     this.clock = P.create()
     this.gather = 0
@@ -78,26 +76,22 @@ export class Field {
     this.resize()
   }
 
-  get animates() { return !this.reduceMotion.matches }
-
   // The service changed something: draw it, and keep drawing while it moves.
   update() {
     const playing = this.host.state.playing
     if (playing) this.playedOnce = true
     if (playing !== this.wasPlaying) {
       this.wasPlaying = playing
-      if (this.animates) {
-        this.pulseCenter = this.host.state.lastTouch.slice()
-        this.pulse = playing ? 1 : -0.5
-      }
+      this.pulseCenter = this.host.state.lastTouch.slice()
+      this.pulse = playing ? 1 : -0.5
     }
     this.request()
   }
 
   // Paused, the sand drifts on slowly, a little livelier until noise first
-  // plays on this page, as in the app.
+  // plays on this page. As in the app, reduced motion does not still it: the
+  // moving sand is the whole interface.
   pausedPace() {
-    if (!this.animates) return 0
     return this.playedOnce ? P.PAUSED_PACE : P.OPENING_PACE
   }
 
@@ -110,9 +104,6 @@ export class Field {
 
   needsFrames() {
     if (this.host.visible && !this.host.visible()) return false
-    // Without motion the field changes only when something does; update()
-    // draws that.
-    if (!this.animates) return false
     return this.smooth() || P.isSettling(this.clock) || this.pausedPace() > 0
   }
 
@@ -145,14 +136,8 @@ export class Field {
 
   advance(delta) {
     const s = this.host.state
-    P.advance(this.clock, delta, s.playing, this.animates, s.brightness, s.volume, this.pausedPace())
+    P.advance(this.clock, delta, s.playing, true, s.brightness, s.volume, this.pausedPace())
     const dt = Math.min(Math.max(delta, 0), 0.1)
-    if (!this.animates) {
-      this.gather = 0
-      this.wave = [0, 0, 0, 0]
-      this.pulse = 0
-      return
-    }
     this.gather += (this.gatherTarget - this.gather)
       * (1 - Math.exp(-dt / (this.gatherTarget > this.gather ? 0.55 : 0.12)))
     if (this.gather < 0.001 && this.gatherTarget === 0) this.gather = 0
@@ -316,9 +301,9 @@ export class Field {
       if (!cancelled) {
         remember(x, y)
         if (!press.dragging) {
-          if (this.animates) this.wave = [x, y, 0, 0.45 + 0.55 * this.gather]
+          this.wave = [x, y, 0, 0.45 + 0.55 * this.gather]
           this.host.toggle()
-        } else if (this.animates) {
+        } else {
           this.wave = [x, y, 0, 0.16]
         }
       }

@@ -123,8 +123,9 @@ function suspend(clock, playing) {
   clock.lifePosition = clock.lifeTarget
 }
 
-// `animates` is false with reduced motion: the clocks stay still, and the
-// field still shows whether noise is playing. `pausedPace` is what the paused
+// `animates` is false where the field cannot move (the app passes it off
+// screen): the clocks stay still, and the field still shows whether noise is
+// playing. Reduced motion does not set it: the moving sand is the whole interface. `pausedPace` is what the paused
 // sand drifts at (OPENING_PACE, PAUSED_PACE, or 0 to rest it completely).
 function advance(clock, delta, playing, animates, brightness, volume, pausedPace) {
   if (!animates) { suspend(clock, playing); return }

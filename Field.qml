@@ -16,8 +16,8 @@ import "Playback.js" as Playback
 //
 // Two passes, as on the phone: broad clouds at half resolution, then grain at
 // the display's full resolution (shaders/field.glsl). Paused, the sand drifts
-// on slowly while the field is open; nothing is drawn while it is closed, or
-// with reduced motion once it has settled.
+// on slowly while the field is open, reduced motion or not, as in the app;
+// nothing is drawn while it is closed.
 Item {
   id: field
 
@@ -39,7 +39,6 @@ Item {
     if (!(ratio > 0)) ratio = Screen.devicePixelRatio
     return ratio > 0 ? ratio : 1
   }
-  readonly property bool animates: !Style.reduceMotion
 
   // Someone used the field: dragged, clicked or scrolled.
   signal touched()
@@ -64,15 +63,14 @@ Item {
   property point pulseCenter: Qt.point(0.5, 0.5)
 
   // Paused, the sand drifts on slowly, a little livelier until noise first
-  // plays in this session, as in the app. It rests with reduced motion.
-  readonly property real pausedPace: !animates ? 0
-    : service && service.playedThisSession ? Playback.PAUSED_PACE : Playback.OPENING_PACE
+  // plays in this session, as in the app. As there, reduced motion does not
+  // still it: the moving sand is the whole interface.
+  readonly property real pausedPace: service && service.playedThisSession ? Playback.PAUSED_PACE : Playback.OPENING_PACE
 
   // Playing, coming alive or dying down, or answering the pointer: frames at
-  // the display's rate. Only the slow paused drift left: 30 a second, as on
-  // the phone. With reduced motion nothing moves, so there are no frames to
-  // run: the field only changes between its playing and paused looks (showState).
-  readonly property bool shown: active && animates && width > 0 && height > 0
+  // the display's rate. Only the slow paused drift left: about 30 a second,
+  // as on the phone. Closed: no frames at all.
+  readonly property bool shown: active && width > 0 && height > 0
   readonly property bool smooth: shown && (playing || waking || gather > 0.001 || gatherTarget > 0
     || wave.w > 0 || Math.abs(pulse) > 0.001)
   readonly property bool needsFrames: smooth || (shown && (settling || pausedPace > 0))
@@ -92,15 +90,9 @@ Item {
   }
 
   function advance(delta) {
-    Playback.advance(clock, delta, playing, animates, brightness, volume, pausedPace)
+    Playback.advance(clock, delta, playing, true, brightness, volume, pausedPace)
     syncClock()
     var dt = Math.min(Math.max(delta, 0), 0.1)
-    if (!animates) {
-      gather = 0
-      wave = Qt.vector4d(0, 0, 0, 0)
-      pulse = 0
-      return
-    }
     // A held pointer gathers for as long as it stays, up to about a second.
     gather += (gatherTarget - gather) * (1 - Math.exp(-dt / (gatherTarget > gather ? 0.55 : 0.12)))
     if (gather < 0.001 && gatherTarget === 0) gather = 0
@@ -131,13 +123,11 @@ Item {
   // Shown again: the field shows the state it is in rather than replaying
   // the fade it missed.
   onActiveChanged: if (active) showState()
-  onAnimatesChanged: showState()
 
   // Starting breathes light out from where the field was last touched;
   // pausing dims it briefly. Whatever started it: a click, a key, IPC.
   onPlayingChanged: {
-    if (!animates) showState()
-    if (!active || !animates) return
+    if (!active) return
     pulseCenter = service ? service.lastTouch : Qt.point(0.5, 0.5)
     pulse = playing ? 1 : -0.5
   }
@@ -282,9 +272,9 @@ Item {
       field.remember(mouse.x, mouse.y)
       if (!field.dragging) {
         // Let go: the gathered sand leaves as a wave, stronger after a longer hold.
-        if (field.animates) field.wave = Qt.vector4d(mouse.x, mouse.y, 0, 0.45 + 0.55 * field.gather)
+        field.wave = Qt.vector4d(mouse.x, mouse.y, 0, 0.45 + 0.55 * field.gather)
         if (field.service) field.service.toggle()
-      } else if (field.animates) {
+      } else {
         field.wave = Qt.vector4d(mouse.x, mouse.y, 0, 0.16)
       }
       field.dragging = false
