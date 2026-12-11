@@ -6,7 +6,7 @@
   "author": "Martiano",
   "license": "MIT",
   "description": "Procedural noise for focus and sleep, from deep to bright, with an interactive field of sand that moves with it. The Noiiise iPhone app, in the Omarchy bar.",
-  "homepage": "https://github.com/themartiano/noiiise-desktop",
+  "homepage": "https://github.com/themartiano/noiiise-omarchy",
   "kinds": [
     "service",
     "bar-widget",

@@ -10,7 +10,7 @@ it follows your theme. The
 ## Install
 
 ```sh
-omarchy plugin add https://github.com/themartiano/noiiise-desktop --enable
+omarchy plugin add https://github.com/themartiano/noiiise-omarchy --enable
 ```
 
 Needs Omarchy 4 and PipeWire (`pw-cat`), which Omarchy ships with. The engine
