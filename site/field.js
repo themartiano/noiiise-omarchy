@@ -57,6 +57,7 @@ export class Field {
     this.grainScale = 1.25
     this.seed = Math.floor(Math.random() * 997) + 3.17
     this.reduceMotion = matchMedia("(prefers-reduced-motion: reduce)")
+    this.reduceMotion.addEventListener("change", () => this.update())
 
     this.clock = P.create()
     this.gather = 0
@@ -66,6 +67,7 @@ export class Field {
     this.pulse = 0
     this.pulseCenter = [0.5, 0.5]
     this.wasPlaying = host.state.playing
+    this.playedOnce = host.state.playing
     this.lastFrame = 0
     this.frameRequested = false
     P.suspend(this.clock, host.state.playing)
@@ -81,6 +83,7 @@ export class Field {
   // The service changed something: draw it, and keep drawing while it moves.
   update() {
     const playing = this.host.state.playing
+    if (playing) this.playedOnce = true
     if (playing !== this.wasPlaying) {
       this.wasPlaying = playing
       if (this.animates) {
@@ -121,7 +124,14 @@ export class Field {
 
   frame(now) {
     this.frameRequested = false
-    if (this.lastFrame && now - this.lastFrame < 30 && !this.smooth()) {
+    // Closed or hidden since this frame was asked for: nothing to draw.
+    if ((this.host.visible && !this.host.visible()) || document.hidden) {
+      this.lastFrame = 0
+      return
+    }
+    // The slow paused drift alone advances about 31 times a second, as in the
+    // plugin. A field that has stilled meanwhile draws once more, below.
+    if (this.lastFrame && now - this.lastFrame < 1000 / 31 && !this.smooth() && this.needsFrames()) {
       this.request()
       return
     }
@@ -135,7 +145,6 @@ export class Field {
 
   advance(delta) {
     const s = this.host.state
-    if (s.playing) this.playedOnce = true
     P.advance(this.clock, delta, s.playing, this.animates, s.brightness, s.volume, this.pausedPace())
     const dt = Math.min(Math.max(delta, 0), 0.1)
     if (!this.animates) {
