@@ -38,18 +38,37 @@ float animatedGrain(vec2 position, float phase) {
     return a * cos(angle) + b * sin(angle);
 }
 
-float fieldFBM(vec2 p) {
-    float value = 0.0;
-    float weight = 1.0;
-    float totalWeight = 0.0;
+// The clouds' noise repeats every cloudPeriod cells (far wider than any
+// screen), so where the clouds have drifted to can be wrapped into that
+// period: hours in, the shader still works with small, exact numbers.
+// Must match CLOUD_PERIOD in Playback.js.
+const float cloudPeriod = 256.0;
+
+float cloudNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = p - i;
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = fieldHash(mod(i, cloudPeriod));
+    float b = fieldHash(mod(i + vec2(1.0, 0.0), cloudPeriod));
+    float c = fieldHash(mod(i + vec2(0.0, 1.0), cloudPeriod));
+    float d = fieldHash(mod(i + vec2(1.0, 1.0), cloudPeriod));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+// Four octaves, each turned and scaled from the last. Where the clouds are
+// (the seed and their drift) comes as one offset per octave, worked out on
+// the CPU in double precision and wrapped (Playback.cloudOffsets):
+// octaves01 holds octaves 0 and 1, octaves23 octaves 2 and 3.
+float cloudFBM(vec2 p, vec4 octaves01, vec4 octaves23) {
     const mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
-    for (int i = 0; i < 4; ++i) {
-        value += weight * fieldNoise(p);
-        totalWeight += weight;
-        p = turn * p * 2.03 + 5.7;
-        weight *= 0.41;
-    }
-    return value / totalWeight;
+    float value = cloudNoise(p + octaves01.xy);
+    p = turn * p * 2.03 + 5.7;
+    value += 0.41 * cloudNoise(p + octaves01.zw);
+    p = turn * p * 2.03 + 5.7;
+    value += 0.1681 * cloudNoise(p + octaves23.xy);
+    p = turn * p * 2.03 + 5.7;
+    value += 0.068921 * cloudNoise(p + octaves23.zw);
+    return value / 1.647021;
 }
 
 float lumaOf(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -59,8 +78,11 @@ float lumaOf(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 //
 // touch: xy pointer in pixels, z how long it has gathered (0...1).
 // wave:  xy origin in pixels, z age in seconds, w strength (0 = none).
+// warpA, warpB, flow: per-octave offsets of the three cloud layers, and
+// mistOffset that of the haze (Playback.cloudOffsets).
 vec4 cloudColor(vec2 screen, vec2 resolution, float b, float loud, float life,
-                float cloudTime, float seed, vec4 touch, vec4 wave) {
+                vec4 warpA01, vec4 warpA23, vec4 warpB01, vec4 warpB23,
+                vec4 flow01, vec4 flow23, vec2 mistOffset, vec4 touch, vec4 wave) {
     float shortSide = max(1.0, min(resolution.x, resolution.y));
 
     // A held pointer draws the sand in toward it; a released one sends a
@@ -81,18 +103,17 @@ vec4 cloudColor(vec2 screen, vec2 resolution, float b, float loud, float life,
     }
 
     vec2 centered = (position - 0.5 * resolution) / shortSide;
-    vec2 seedOffset = vec2(seed, seed * 0.6180339);
     // Louder noise comes closer: the same clouds, larger.
     float scale = mix(2.8, 3.25, b) + 0.31 - loud * 0.42;
-    vec2 p = centered * scale + seedOffset;
+    vec2 p = centered * scale;
 
-    float t = cloudTime * 0.28;
-    vec2 drift = vec2(t * 0.48, -t * 0.4);
-    vec2 warp = vec2(fieldFBM(p + drift + vec2(1.8, 3.2)), fieldFBM(p - drift + vec2(8.1, 5.4)));
-    vec2 q = p * 1.55 + warp * (1.86 + loud * 0.36) + vec2(t * 0.09, -t * 0.23);
-    float cloud = fieldFBM(q);
+    // Two layers drifting against each other warp a third that flows.
+    vec2 warp = vec2(cloudFBM(p, warpA01, warpA23), cloudFBM(p, warpB01, warpB23));
+    vec2 q = p * 1.55 + warp * (1.86 + loud * 0.36);
+    float cloud = cloudFBM(q, flow01, flow23);
     const float e = 0.11;
-    vec2 slope = vec2(fieldFBM(q + vec2(e, 0.0)) - cloud, fieldFBM(q + vec2(0.0, e)) - cloud) / e;
+    vec2 slope = vec2(cloudFBM(q + vec2(e, 0.0), flow01, flow23) - cloud,
+                      cloudFBM(q + vec2(0.0, e), flow01, flow23) - cloud) / e;
     float depth = smoothstep(0.20, 0.75, cloud);
     cloud += crest * 0.10 + touch.z * 0.05 * exp(-touchDistance * touchDistance / (2.0 * 50.0 * 50.0));
 
@@ -103,7 +124,7 @@ vec4 cloudColor(vec2 screen, vec2 resolution, float b, float loud, float life,
     float cover = (0.6 - loud) * (loud < 0.6 ? 0.17 : 0.09);
     float haze = smoothstep(0.20 + cover, 0.75 + cover, cloud);
     float patchiness = smoothstep(0.34 + cover, 0.74 + cover, warp.x * 0.45 + cloud * 0.65);
-    float mist = fieldNoise(p * 0.8 + warp + vec2(3.7, t * 0.12));
+    float mist = cloudNoise(p * 0.8 + warp + mistOffset);
 
     // A continuous chromatic curve of the same coordinate that controls the
     // spectral exponent. No color modes, palette weights, or blend regions.

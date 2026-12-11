@@ -45,7 +45,9 @@ Item {
 
   // --- clocks -------------------------------------------------------------
 
-  property var clock: Playback.create()
+  readonly property var ownClock: Playback.create()
+  // The service's, when there is one: closing and reopening carries on.
+  readonly property var clock: service && service.fieldClock ? service.fieldClock : ownClock
   property real cloudTime: 0
   property real grainPhase: 0
   property real life: 0
@@ -59,8 +61,16 @@ Item {
   property real pulse: 0
   property point pulseCenter: Qt.point(0.5, 0.5)
 
-  readonly property bool needsFrames: active && width > 0 && height > 0
+  // With reduced motion nothing moves, so there are no frames to run: the
+  // field only changes between its playing and paused looks (showState).
+  readonly property bool needsFrames: active && animates && width > 0 && height > 0
     && (playing || settling || gather > 0.001 || gatherTarget > 0 || wave.w > 0 || Math.abs(pulse) > 0.001)
+
+  // Motion stops where it is, and the field shows the state it is in.
+  function showState() {
+    Playback.suspend(clock, playing)
+    syncClock()
+  }
 
   function syncClock() {
     cloudTime = clock.time
@@ -99,24 +109,19 @@ Item {
 
   // Shown again: the field shows the state it is in rather than replaying
   // the fade it missed.
-  onActiveChanged: {
-    if (!active) return
-    Playback.suspend(clock, playing)
-    syncClock()
-  }
+  onActiveChanged: if (active) showState()
+  onAnimatesChanged: showState()
 
   // Starting breathes light out from where the field was last touched;
   // pausing dims it briefly. Whatever started it: a click, a key, IPC.
   onPlayingChanged: {
+    if (!animates) showState()
     if (!active || !animates) return
     pulseCenter = service ? service.lastTouch : Qt.point(0.5, 0.5)
     pulse = playing ? 1 : -0.5
   }
 
-  Component.onCompleted: {
-    Playback.suspend(clock, playing)
-    syncClock()
-  }
+  Component.onCompleted: showState()
 
   // --- drawing ------------------------------------------------------------
 
@@ -130,8 +135,14 @@ Item {
     property real brightness: field.brightness
     property real loudness: field.volume
     property real life: field.life
-    property real cloudTime: field.cloudTime
-    property real seed: field.seed
+    readonly property var at: Playback.cloudOffsets(field.cloudTime, field.seed)
+    property vector4d warpA01: Qt.vector4d(at.warpA[0], at.warpA[1], at.warpA[2], at.warpA[3])
+    property vector4d warpA23: Qt.vector4d(at.warpA[4], at.warpA[5], at.warpA[6], at.warpA[7])
+    property vector4d warpB01: Qt.vector4d(at.warpB[0], at.warpB[1], at.warpB[2], at.warpB[3])
+    property vector4d warpB23: Qt.vector4d(at.warpB[4], at.warpB[5], at.warpB[6], at.warpB[7])
+    property vector4d flow01: Qt.vector4d(at.flow[0], at.flow[1], at.flow[2], at.flow[3])
+    property vector4d flow23: Qt.vector4d(at.flow[4], at.flow[5], at.flow[6], at.flow[7])
+    property vector2d mist: Qt.vector2d(at.mist[0], at.mist[1])
     property vector4d touch: Qt.vector4d(field.touchPoint.x, field.touchPoint.y, field.gather, 0)
     property vector4d wave: field.wave
   }
@@ -164,8 +175,10 @@ Item {
                                          field.pulseCenter.y * height * field.dpr, field.pulse, 0)
   }
 
-  // A fresh pattern each time the shell starts, as each launch of the app.
-  readonly property real seed: Math.floor(Math.random() * 997) + 3.17
+  // A fresh pattern each time the shell starts, as each launch of the app;
+  // the service keeps it, so the panel and full screen show the same sand.
+  readonly property real ownSeed: Math.floor(Math.random() * 997) + 3.17
+  readonly property real seed: service && service.seed > 0 ? service.seed : ownSeed
 
   // --- input --------------------------------------------------------------
 

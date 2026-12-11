@@ -72,13 +72,17 @@ Item {
       color: Commons.Color.background
     }
 
-    Field {
-      id: field
+    // Built only while open: closed, full screen holds no field, no
+    // full-screen textures and no clocks.
+    Loader {
       anchors.fill: parent
-      service: root.noise
       active: root.opened
-      grainScale: 1.4
-      onTouched: root.showStatus()
+      sourceComponent: Field {
+        service: root.noise
+        active: root.opened
+        grainScale: 1.4
+        onTouched: root.showStatus()
+      }
     }
 
     Item {

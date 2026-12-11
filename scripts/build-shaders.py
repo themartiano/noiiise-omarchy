@@ -20,8 +20,13 @@ CLOUD_UNIFORMS = [
     ("float", "brightness"),
     ("float", "loudness"),
     ("float", "life"),
-    ("float", "cloudTime"),
-    ("float", "seed"),
+    ("vec4", "warpA01"),
+    ("vec4", "warpA23"),
+    ("vec4", "warpB01"),
+    ("vec4", "warpB23"),
+    ("vec4", "flow01"),
+    ("vec4", "flow23"),
+    ("vec2", "mist"),
     ("vec4", "touch"),
     ("vec4", "wave"),
 ]
@@ -41,8 +46,8 @@ GRAIN_UNIFORMS = [
 CLOUD_MAIN = """
 void main() {
     vec2 screen = FIELD_UV * resolution;
-    vec4 c = cloudColor(screen, resolution, brightness, loudness, life, cloudTime, seed,
-                        touch, wave);
+    vec4 c = cloudColor(screen, resolution, brightness, loudness, life,
+                        warpA01, warpA23, warpB01, warpB23, flow01, flow23, mist, touch, wave);
     FIELD_OUT = vec4(c.rgb, 1.0);
 }
 """

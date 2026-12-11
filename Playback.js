@@ -51,6 +51,42 @@ function shaderGrainPhase(clock) {
   return clock.grainPhase % GRAIN_CYCLE
 }
 
+// Where the clouds are, for the shader: the seed and the drift `time` has
+// carried them, as one offset per octave of each cloud layer, wrapped into
+// the noise's period. The shader then never sees a large number, so the sand
+// stays as fine after a night as in its first minute (float precision would
+// otherwise coarsen it after some hours). The layers mirror cloudColor in
+// shaders/field.glsl: octave n of a layer is turned and scaled n times.
+var CLOUD_PERIOD = 256  // cloudPeriod in shaders/field.glsl
+
+function wrapCloud(value) {
+  var wrapped = value % CLOUD_PERIOD
+  return wrapped < 0 ? wrapped + CLOUD_PERIOD : wrapped
+}
+
+function cloudOctaves(x, y) {
+  var out = []
+  for (var n = 0; n < 4; n++) {
+    out.push(wrapCloud(x), wrapCloud(y))
+    var turned = 2.03 * (0.8 * x - 0.6 * y)
+    y = 2.03 * (0.6 * x + 0.8 * y)
+    x = turned
+  }
+  return out
+}
+
+// { warpA, warpB, flow: [8 numbers: octaves 0..3, x and y], mist: [x, y] }
+function cloudOffsets(time, seed) {
+  var t = time * 0.28
+  var sx = seed, sy = seed * 0.6180339
+  return {
+    warpA: cloudOctaves(sx + t * 0.48 + 1.8, sy - t * 0.4 + 3.2),
+    warpB: cloudOctaves(sx - t * 0.48 + 8.1, sy + t * 0.4 + 5.4),
+    flow: cloudOctaves(sx * 1.55 + t * 0.09, sy * 1.55 - t * 0.23),
+    mist: [wrapCloud(sx * 0.8 + 3.7), wrapCloud(sy * 0.8 + t * 0.12)]
+  }
+}
+
 // Clouds a little livelier at the deep end, over three times at the bright end.
 function cloudActivity(brightness) {
   return 1.4 * Math.pow(2.5, clampBrightness(brightness))

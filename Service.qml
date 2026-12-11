@@ -48,6 +48,11 @@ Item {
   // Where the field was last touched, for the light that breathes out when
   // noise starts (normalized; the center until someone touches it).
   property point lastTouch: Qt.point(0.5, 0.5)
+  // The sand for this shell session, shared by the panel and full screen:
+  // its pattern, and the clocks of how far it has drifted, so either picks
+  // up where the other left it.
+  readonly property real seed: Math.floor(Math.random() * 997) + 3.17
+  readonly property var fieldClock: Playback.create()
 
   // Asks the bar widget on the focused screen to open (or close) its panel.
   signal panelRequested()
